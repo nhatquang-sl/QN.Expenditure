@@ -1,10 +1,6 @@
 package riskevaluate
 
-import (
-	"testing"
-
-	riskshared "trading_bot/internal/application/risk/shared"
-)
+import "testing"
 
 // baseCtx returns a RiskContext that passes all hard limits.
 // Individual tests override one field at a time to trigger each rejection.
@@ -37,7 +33,7 @@ func TestHardRiskGate_Approve(t *testing.T) {
 	gate := NewHardRiskGate()
 	decision := gate.Evaluate(baseCtx())
 
-	if decision.Decision != riskshared.DecisionApprove {
+	if decision.Decision != DecisionApprove {
 		t.Errorf("expected APPROVE, got %s (reasons: %v)", decision.Decision, decision.Reasons)
 	}
 	if len(decision.Reasons) != 0 {
@@ -55,11 +51,11 @@ func TestHardRiskGate_Reject_DailyLossLimitExceeded(t *testing.T) {
 	gate := NewHardRiskGate()
 	decision := gate.Evaluate(ctx)
 
-	if decision.Decision != riskshared.DecisionReject {
+	if decision.Decision != DecisionReject {
 		t.Errorf("expected REJECT, got %s", decision.Decision)
 	}
-	if !contains(decision.Reasons, riskshared.ReasonDailyLossLimitExceeded) {
-		t.Errorf("expected reason %s, got %v", riskshared.ReasonDailyLossLimitExceeded, decision.Reasons)
+	if !contains(decision.Reasons, ReasonDailyLossLimitExceeded) {
+		t.Errorf("expected reason %s, got %v", ReasonDailyLossLimitExceeded, decision.Reasons)
 	}
 }
 
@@ -71,11 +67,11 @@ func TestHardRiskGate_Reject_PortfolioExposureExceeded(t *testing.T) {
 	gate := NewHardRiskGate()
 	decision := gate.Evaluate(ctx)
 
-	if decision.Decision != riskshared.DecisionReject {
+	if decision.Decision != DecisionReject {
 		t.Errorf("expected REJECT, got %s", decision.Decision)
 	}
-	if !contains(decision.Reasons, riskshared.ReasonPortfolioExposureExceeded) {
-		t.Errorf("expected reason %s, got %v", riskshared.ReasonPortfolioExposureExceeded, decision.Reasons)
+	if !contains(decision.Reasons, ReasonPortfolioExposureExceeded) {
+		t.Errorf("expected reason %s, got %v", ReasonPortfolioExposureExceeded, decision.Reasons)
 	}
 }
 
@@ -87,11 +83,11 @@ func TestHardRiskGate_Reject_SymbolExposureExceeded(t *testing.T) {
 	gate := NewHardRiskGate()
 	decision := gate.Evaluate(ctx)
 
-	if decision.Decision != riskshared.DecisionReject {
+	if decision.Decision != DecisionReject {
 		t.Errorf("expected REJECT, got %s", decision.Decision)
 	}
-	if !contains(decision.Reasons, riskshared.ReasonSymbolExposureExceeded) {
-		t.Errorf("expected reason %s, got %v", riskshared.ReasonSymbolExposureExceeded, decision.Reasons)
+	if !contains(decision.Reasons, ReasonSymbolExposureExceeded) {
+		t.Errorf("expected reason %s, got %v", ReasonSymbolExposureExceeded, decision.Reasons)
 	}
 }
 
@@ -102,11 +98,11 @@ func TestHardRiskGate_Reject_MaxOpenPositionsReached(t *testing.T) {
 	gate := NewHardRiskGate()
 	decision := gate.Evaluate(ctx)
 
-	if decision.Decision != riskshared.DecisionReject {
+	if decision.Decision != DecisionReject {
 		t.Errorf("expected REJECT, got %s", decision.Decision)
 	}
-	if !contains(decision.Reasons, riskshared.ReasonMaxOpenPositionsReached) {
-		t.Errorf("expected reason %s, got %v", riskshared.ReasonMaxOpenPositionsReached, decision.Reasons)
+	if !contains(decision.Reasons, ReasonMaxOpenPositionsReached) {
+		t.Errorf("expected reason %s, got %v", ReasonMaxOpenPositionsReached, decision.Reasons)
 	}
 }
 
@@ -117,11 +113,11 @@ func TestHardRiskGate_Reject_ConsecutiveLossesExceeded(t *testing.T) {
 	gate := NewHardRiskGate()
 	decision := gate.Evaluate(ctx)
 
-	if decision.Decision != riskshared.DecisionReject {
+	if decision.Decision != DecisionReject {
 		t.Errorf("expected REJECT, got %s", decision.Decision)
 	}
-	if !contains(decision.Reasons, riskshared.ReasonConsecutiveLossesExceeded) {
-		t.Errorf("expected reason %s, got %v", riskshared.ReasonConsecutiveLossesExceeded, decision.Reasons)
+	if !contains(decision.Reasons, ReasonConsecutiveLossesExceeded) {
+		t.Errorf("expected reason %s, got %v", ReasonConsecutiveLossesExceeded, decision.Reasons)
 	}
 }
 
@@ -132,11 +128,11 @@ func TestHardRiskGate_Reject_InsufficientBalance(t *testing.T) {
 	gate := NewHardRiskGate()
 	decision := gate.Evaluate(ctx)
 
-	if decision.Decision != riskshared.DecisionReject {
+	if decision.Decision != DecisionReject {
 		t.Errorf("expected REJECT, got %s", decision.Decision)
 	}
-	if !contains(decision.Reasons, riskshared.ReasonInsufficientBalance) {
-		t.Errorf("expected reason %s, got %v", riskshared.ReasonInsufficientBalance, decision.Reasons)
+	if !contains(decision.Reasons, ReasonInsufficientBalance) {
+		t.Errorf("expected reason %s, got %v", ReasonInsufficientBalance, decision.Reasons)
 	}
 }
 

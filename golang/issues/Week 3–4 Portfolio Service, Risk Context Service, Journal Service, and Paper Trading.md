@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: done
 
 # Spec: Week 3–4 Portfolio Service, Risk Context Service, Journal Service, and Paper Trading
 
@@ -32,8 +32,8 @@ All of this runs in paper trading mode — no real orders, no real money — pro
 | Handler | Package | Trigger | Key dependencies |
 |---|---|---|---|
 | `candidatetrade/find` | `application/candidatetrade/find` | Per symbol×timeframe goroutine | `kucoin.Service`, `indicator.Engine`, `strategy.Strategy`, `generated.Queries` |
-| `risk/evaluate` | `application/risk/evaluate` | Inline after `find` when `TradeId != ""` | `risk.RiskContextService`, `risk.HardRiskGate`, `generated.Queries` |
-| `portfolio/sync` | `application/portfolio/sync` | Once on startup | `kucoin.Service`, `generated.Queries` |
+| `risk/evaluate` | `application/risk/evaluate` | Inline after `find` when `TradeId != ""` | `generated.Queries` |
+| `portfolio/sync` | `application/portfolio/sync` | First step of every pipeline tick | `kucoin.Service`, `generated.Queries` |
 | `order/create` | `application/order/create` | Once per tick after symbol×timeframe goroutines | `generated.Queries` |
 | `order/fill` | `application/order/fill` | Once per tick after `order/create` | `kucoin.Service`, `generated.Queries` |
 | `order/close` | `application/order/close` | HTTP API: `POST /orders/{id}/close` | `kucoin.Service`, `generated.Queries` |
@@ -41,10 +41,9 @@ All of this runs in paper trading mode — no real orders, no real money — pro
 ### Pipeline sequence per tick
 
 ```
-[startup]
-  portfolio/sync.handler.Handle()      → sync KuCoin balances (non-fatal)
-
 [each tick]
+  portfolio/sync.handler.Handle()          → sync KuCoin balances (non-fatal)
+
   ┌─ goroutine per symbol×timeframe ──────────────────────────────┐
   │  candidatetrade/find.handler.Handle()   → Result{TradeId}     │
   │  if TradeId != "":                                            │
@@ -146,7 +145,7 @@ candidate_trades
   - `GetPaperFillByOrderId` (`:one`) — fetches the `paper_fills` row for a given `paper_order_id`; provides entry price and quantity for PnL calculation.
   - `ClosePosition` (`:exec`) — sets `quantity = 0` and `updated_at` for a given symbol; used by `order/close` after writing `TradeOutcome`.
 
-- **`computeSnapshotInput` moves to `risk/evaluate`**: This pure function (derives portfolio state from `[]AccountBalance` and `[]Position`) previously lived in `candidatetrade/process`. It moves to `risk/evaluate/handler.go` with its test file.
+- **`computeSnapshotInput` moves to `risk/evaluate`**: `computeSnapshotInput` and related pure functions (`countConsecutiveLosses`, `calcWinRate`, `snapshotInput` type) live in `risk/evaluate/snapshot.go`. Context assembly (portfolio snapshot persistence, symbol exposure, trading history) is handled by the private method `buildRiskContext()` on the handler — no separate `RiskContextService` package exists.
 
 - **`order/close` is HTTP API-triggered**: A minimal `net/http` server runs in a separate goroutine inside `cmd/main.go`. `POST /orders/{paper_order_id}/close` extracts the path param and calls `orderCloseHandler.Handle(ctx, Command{PaperOrderId})`. The server listens on `cfg.TradingBot.APIPort` (default `8080`) and shuts down gracefully when the main context is cancelled.
 
@@ -189,7 +188,7 @@ A good test verifies observable behavior at the highest testable seam. Tests mus
 - Prior art: `internal/strategy/divergence/strategy_test.go` — same pattern: construct context struct, call method, assert output.
 
 **Seam 2 — `risk/evaluate.handler.Handle(ctx, Command{TradeId})`**
-- Use hand-written stub `generated.Queries` (backed by in-memory map) and a stub `RiskContextService`.
+- Use hand-written stub `generated.Queries` (backed by in-memory map).
 - Required cases: REJECT path (decision journaled, no order created); APPROVE path (decision journaled).
 - Verify that journal writes receive the correct `candidate_id`.
 - Prior art: standard Go interface mocking with hand-written stubs.
@@ -266,7 +265,7 @@ Done when:
 
 ### Slice 3 — HardRiskGate
 
-Deliverable: `internal/risk/gate.go` enforces all 6 hard risk rules as a pure function.
+Deliverable: `application/risk/evaluate/gate.go` enforces all 6 hard risk rules as a pure function.
 
 Done when:
 - All 6 REJECT conditions implemented with named reason constants
@@ -275,14 +274,14 @@ Done when:
 
 ---
 
-### Slice 4 — RiskContextService
+### Slice 4 — RiskContext types and assembly
 
-Deliverable: `internal/risk/context.go` assembles a complete `RiskContext` and persists it.
+Deliverable: `application/risk/evaluate/context.go` defines all domain types; `application/risk/evaluate/handler.go` assembles and persists `RiskContext` via `buildRiskContext()`.
 
 Done when:
-- `Build()` assembles `PortfolioSnapshot`, `PositionRiskContext`, `TradingHistoryContext`, `RiskLimits`
-- Persists `portfolio_snapshot` and `risk_context` (immutable inserts)
-- `RiskContext` JSON stored in `risk_contexts.context_json`
+- `RiskLimits`, `CandidateInfo`, `PortfolioInfo`, `TradingHistoryInfo`, `RiskContext`, `RiskDecision`, `DefaultLimits()` defined in `context.go`
+- `buildRiskContext()` persists `portfolio_snapshot` and `risk_context` (immutable inserts)
+- `RiskContext` JSON stored in `risk_contexts.raw_json`
 
 ---
 
@@ -291,8 +290,8 @@ Done when:
 Deliverable: `application/risk/evaluate/handler.go` receives a `TradeId`, runs the full risk pipeline, and persists a `RiskDecision`.
 
 Done when:
-- Fetches candidate, computes portfolio snapshot via `computeSnapshotInput()` (moved from deleted `process/` package)
-- Calls `riskSvc.Build()` and `gate.Evaluate()`
+- Fetches candidate, computes portfolio snapshot via `computeSnapshotInput()` (in `snapshot.go`)
+- Calls `h.buildRiskContext()` and `h.gate.Evaluate()`
 - Persists `RiskDecision` always (APPROVE and REJECT)
 - Logs `risk_context_created`, `risk_decision_created`, `risk_decision_rejected`
 - `candidatetrade/process/` package deleted; `computeSnapshotInput` + test moved to `risk/evaluate/`

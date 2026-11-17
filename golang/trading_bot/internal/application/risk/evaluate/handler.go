@@ -2,13 +2,11 @@ package riskevaluate
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
 
-	riskshared "trading_bot/internal/application/risk/shared"
 	"trading_bot/internal/database/generated"
 
 	app "qn.expenditure/shared/app"
@@ -23,16 +21,6 @@ type Command struct {
 type Result struct {
 	DecisionId string
 	Decision   string
-}
-
-// snapshotInput holds the portfolio state derived from account balances and positions.
-type snapshotInput struct {
-	CandidateId   string
-	Equity        float64
-	AvailableCash float64
-	TotalExposure float64
-	UnrealizedPnl float64
-	OpenPositions int
 }
 
 type handler struct {
@@ -87,7 +75,7 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
 	snap.CandidateId = ct.Id
 
 	// 3. Assemble and persist RiskContext + portfolio snapshot.
-	riskCtx, riskContextId, err := h.buildRiskContext(ctx, candidate, snap)
+	riskCtx, riskContextId, err := h.buildRiskContext(ctx, candidate, snap, positions)
 	if err != nil {
 		return Result{}, fmt.Errorf("risk/evaluate: building risk context: %w", err)
 	}
@@ -119,7 +107,7 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
 		slog.Any("reasons", decision.Reasons),
 	)
 
-	if decision.Decision != riskshared.DecisionApprove {
+	if decision.Decision != DecisionApprove {
 		h.logger.InfoContext(ctx, "risk_decision_rejected",
 			slog.String("candidate_id", ct.Id),
 			slog.String("symbol", ct.Symbol),
@@ -132,16 +120,14 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
 
 // buildRiskContext assembles a RiskContext, persists the portfolio snapshot and
 // risk context records, and returns the assembled context and its DB ID.
-func (h *handler) buildRiskContext(ctx context.Context, candidate CandidateInfo, snap snapshotInput) (RiskContext, string, error) {
+// positions is passed in to avoid a redundant GetOpenPositions DB call.
+func (h *handler) buildRiskContext(ctx context.Context, candidate CandidateInfo, snap snapshotInput, positions []generated.Position) (RiskContext, string, error) {
 	snapshotId, err := h.persistPortfolioSnapshot(ctx, snap)
 	if err != nil {
 		return RiskContext{}, "", fmt.Errorf("risk: persisting portfolio snapshot: %w", err)
 	}
 
-	symbolExposure, err := h.buildSymbolExposure(ctx)
-	if err != nil {
-		return RiskContext{}, "", fmt.Errorf("risk: reading open positions: %w", err)
-	}
+	symbolExposure := buildSymbolExposure(positions)
 
 	history, err := h.buildTradingHistory(ctx)
 	if err != nil {
@@ -197,16 +183,14 @@ func (h *handler) persistPortfolioSnapshot(ctx context.Context, snap snapshotInp
 	return id, nil
 }
 
-func (h *handler) buildSymbolExposure(ctx context.Context) (map[string]float64, error) {
-	positions, err := h.queries.GetOpenPositions(ctx)
-	if err != nil {
-		return nil, err
-	}
+// buildSymbolExposure derives a per-symbol USDT exposure map from open positions.
+// Pure function — no I/O.
+func buildSymbolExposure(positions []generated.Position) map[string]float64 {
 	m := make(map[string]float64, len(positions))
 	for _, p := range positions {
 		m[p.Symbol] = p.CurrentPrice * p.Quantity
 	}
-	return m, nil
+	return m
 }
 
 func (h *handler) buildTradingHistory(ctx context.Context) (TradingHistoryInfo, error) {
@@ -226,66 +210,4 @@ func (h *handler) buildTradingHistory(ctx context.Context) (TradingHistoryInfo, 
 		ConsecutiveLosses: countConsecutiveLosses(recent),
 		RecentWinRate:     calcWinRate(recent),
 	}, nil
-}
-
-// computeSnapshotInput derives portfolio state from raw DB rows. Pure function — no I/O.
-// CandidateId is left empty; the caller sets it before passing to buildRiskContext.
-func computeSnapshotInput(balances []generated.AccountBalance, positions []generated.Position) snapshotInput {
-	var availableCash float64
-	for _, b := range balances {
-		if b.Asset == "USDT" {
-			availableCash = b.Available
-			break
-		}
-	}
-
-	var totalExposure, unrealizedPnl float64
-	for _, p := range positions {
-		totalExposure += p.CurrentPrice * p.Quantity
-		unrealizedPnl += p.UnrealizedPnl
-	}
-
-	return snapshotInput{
-		Equity:        availableCash + totalExposure,
-		AvailableCash: availableCash,
-		TotalExposure: totalExposure,
-		UnrealizedPnl: unrealizedPnl,
-		OpenPositions: len(positions),
-	}
-}
-
-// countConsecutiveLosses counts trailing losses from the newest outcome backward.
-// outcomes must be ordered newest-first (as returned by GetRecentTradeOutcomes).
-func countConsecutiveLosses(outcomes []generated.TradeOutcome) int {
-	count := 0
-	for _, o := range outcomes {
-		if o.NetPnl < 0 {
-			count++
-		} else {
-			break
-		}
-	}
-	return count
-}
-
-// calcWinRate returns the fraction of outcomes with non-negative NetPnl.
-func calcWinRate(outcomes []generated.TradeOutcome) float64 {
-	if len(outcomes) == 0 {
-		return 0
-	}
-	wins := 0
-	for _, o := range outcomes {
-		if o.NetPnl >= 0 {
-			wins++
-		}
-	}
-	return float64(wins) / float64(len(outcomes))
-}
-
-func newUUID() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }

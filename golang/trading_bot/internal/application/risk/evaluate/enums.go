@@ -1,4 +1,4 @@
-package riskshared
+package riskevaluate
 
 // Decision constants.
 const (
