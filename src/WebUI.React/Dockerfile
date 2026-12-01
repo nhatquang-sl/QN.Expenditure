@@ -13,7 +13,7 @@ RUN npm ci --include=dev
 # Copy source after install to preserve cache when only source changes
 COPY src/WebUI.React .
 
-ARG VITE_API_ENDPOINT=https://quangnn.store
+ARG VITE_API_ENDPOINT=__VITE_API_ENDPOINT__
 ENV VITE_API_ENDPOINT=$VITE_API_ENDPOINT
 
 RUN npm run build
@@ -22,13 +22,15 @@ RUN npm run build
 FROM nginx:alpine
 
 COPY --from=build /app/dist /usr/share/nginx/html
+COPY src/WebUI.React/docker-entrypoint.sh /docker-entrypoint.sh
+RUN chmod +x /docker-entrypoint.sh
 
 RUN printf 'server {\n    listen 80;\n    return 301 https://$host:5175$request_uri;\n}\n\nserver {\n    listen 443 ssl;\n    ssl_certificate     /etc/nginx/certs/localhost.pem;\n    ssl_certificate_key /etc/nginx/certs/localhost-key.pem;\n\n    root /usr/share/nginx/html;\n    index index.html;\n\n    location / {\n        try_files $uri $uri/ /index.html;\n    }\n}\n' > /etc/nginx/conf.d/default.conf
 
 EXPOSE 80
 EXPOSE 443
 
-CMD ["nginx", "-g", "daemon off;"]
+ENTRYPOINT ["/docker-entrypoint.sh"]
 
 # docker build . --no-cache --progress plain -t qex.ui:1.0 -f src/WebUI.React/Dockerfile
 # docker build . -t qex.ui:1.0 -f src/WebUI.React/Dockerfile
