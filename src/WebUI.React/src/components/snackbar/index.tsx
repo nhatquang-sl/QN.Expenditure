@@ -1,4 +1,5 @@
-import { Icon, IconButton, Snackbar } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
+import { IconButton, Snackbar } from '@mui/material';
 import MuiAlert, { AlertProps } from '@mui/material/Alert';
 import React, { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
@@ -61,7 +62,7 @@ const ConsecutiveSnackBars = () => {
         action={
           <React.Fragment>
             <IconButton aria-label="close" color="inherit" sx={{ p: 0.5 }} onClick={handleClose}>
-              <Icon>close</Icon>
+              <CloseIcon />
             </IconButton>
           </React.Fragment>
         }

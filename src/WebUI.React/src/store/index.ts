@@ -60,6 +60,16 @@ const syncSettingsClient = new SyncSettingsClient(API_ENDPOINT, instance);
 const tradeClient = new TradeClient(API_ENDPOINT, instance);
 
 // --- 401 Interceptor: auto-refresh tokens ---
+// Overridden by App with a client-side router navigation. The hard-reload fallback is only
+// used if a request fails before the router registers its handler.
+let onSessionExpired: () => void = () => {
+  window.location.href = '/login';
+};
+
+export const setSessionExpiredHandler = (handler: () => void) => {
+  onSessionExpired = handler;
+};
+
 let isRefreshing = false;
 let failedQueue: Array<{ resolve: (v: unknown) => void; reject: (e: unknown) => void }> = [];
 
@@ -96,7 +106,7 @@ instance.interceptors.response.use(
       processQueue(refreshError);
       store.dispatch(logout());
       if (window.location.pathname !== '/login') {
-        window.location.href = '/login';
+        onSessionExpired();
       }
       return Promise.reject(refreshError);
     } finally {

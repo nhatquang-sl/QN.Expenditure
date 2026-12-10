@@ -1,8 +1,8 @@
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import LogoutIcon from '@mui/icons-material/Logout';
+import HistoryIcon from '@mui/icons-material/History';
 import {
   Divider,
-  Icon,
   IconButton,
   List,
   ListItemButton,
@@ -78,7 +78,7 @@ function Sidebar() {
         </ListSubheader>
         <ListItemButton component={Link} to="trade/history">
           <ListItemIcon>
-            <Icon>history</Icon>
+            <HistoryIcon />
           </ListItemIcon>
           <ListItemText primary="Histories" />
         </ListItemButton>

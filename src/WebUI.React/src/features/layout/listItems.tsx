@@ -1,4 +1,6 @@
 import { ExpandLess, ExpandMore } from '@mui/icons-material';
+import AssignmentIcon from '@mui/icons-material/Assignment';
+import HistoryIcon from '@mui/icons-material/History';
 import BarChartIcon from '@mui/icons-material/BarChart';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import LayersIcon from '@mui/icons-material/Layers';
@@ -7,7 +9,7 @@ import ManageHistoryIcon from '@mui/icons-material/ManageHistory';
 import PeopleIcon from '@mui/icons-material/People';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 import ShowChartIcon from '@mui/icons-material/ShowChart';
-import { Collapse, Icon, List } from '@mui/material';
+import { Collapse, List } from '@mui/material';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
@@ -87,14 +89,14 @@ export function BnbMenuItems() {
       </ListItemButton>
       <ListItemButton component={Link} to="bnb/spot-orders">
         <ListItemIcon>
-          <Icon>history</Icon>
+          <HistoryIcon />
         </ListItemIcon>
         <ListItemText primary="Histories" />
       </ListItemButton>
       {/* <ListItemButton component={Link} to="bnb/spot-grids"> */}
       <ListItemButton onClick={handleClickSpotGrids}>
         <ListItemIcon>
-          <Icon>assignment</Icon>
+          <AssignmentIcon />
         </ListItemIcon>
         <ListItemText primary="Spot Grids" />
         {openSpotGrids ? <ExpandLess /> : <ExpandMore />}

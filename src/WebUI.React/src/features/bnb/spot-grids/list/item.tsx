@@ -1,4 +1,5 @@
-import { Icon, IconButton, Menu, MenuItem, TableCell, TableRow } from '@mui/material';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import { IconButton, Menu, MenuItem, TableCell, TableRow } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { BackdropLoading } from 'components/backdrop-loading';
 import React, { useEffect } from 'react';
@@ -99,7 +100,7 @@ const MoreActions = (props: { onDelete: () => Promise<void>; onUpdate: () => voi
         aria-haspopup="true"
         onClick={handleClick}
       >
-        <Icon>more_vert</Icon>
+        <MoreVertIcon />
       </IconButton>
       <Menu
         id="more-actions-menu"

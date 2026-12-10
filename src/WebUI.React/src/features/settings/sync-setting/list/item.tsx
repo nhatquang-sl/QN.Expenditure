@@ -1,5 +1,8 @@
 import { LoadingButton } from '@mui/lab';
-import { Icon, Link, TableCell, TableRow } from '@mui/material';
+import DeleteIcon from '@mui/icons-material/Delete';
+import EditIcon from '@mui/icons-material/Edit';
+import SyncIcon from '@mui/icons-material/Sync';
+import { Link, TableCell, TableRow } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { SyncSettingDto } from 'store/api-client';
 import { useDeleteSyncSetting } from '../hooks/use-delete-sync-setting';
@@ -42,7 +45,7 @@ export default function SyncSettingItem(props: SyncSettingItemProps) {
                 loading={isSyncing}
                 sx={{ minWidth: 'auto', p: 1, color: 'action.active' }}
               >
-                <Icon>sync</Icon>
+                <SyncIcon />
               </LoadingButton>
               <LoadingButton
                 aria-label="edit"
@@ -50,7 +53,7 @@ export default function SyncSettingItem(props: SyncSettingItemProps) {
                 size="small"
                 sx={{ minWidth: 'auto', p: 1, color: 'action.active' }}
               >
-                <Icon>edit</Icon>
+                <EditIcon />
               </LoadingButton>
               <LoadingButton
                 aria-label="delete"
@@ -59,7 +62,7 @@ export default function SyncSettingItem(props: SyncSettingItemProps) {
                 loading={isDeleting}
                 sx={{ minWidth: 'auto', p: 1, color: 'action.active' }}
               >
-                <Icon>delete</Icon>
+                <DeleteIcon />
               </LoadingButton>
             </TableCell>
           );

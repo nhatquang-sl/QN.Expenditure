@@ -1,5 +1,7 @@
 import { LoadingButton } from '@mui/lab';
-import { Icon, TableCell, TableRow } from '@mui/material';
+import DeleteIcon from '@mui/icons-material/Delete';
+import EditIcon from '@mui/icons-material/Edit';
+import { TableCell, TableRow } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { ExchangeName, ExchangeSettingDto } from 'store/api-client';
 import { useDeleteExchangeSetting } from '../hooks/use-delete-exchange-setting';
@@ -34,7 +36,7 @@ export default function ExchangeSettingItem(props: ExchangeSettingItemProps) {
                 size="small"
                 sx={{ minWidth: 'auto', p: 1, color: 'action.active' }}
               >
-                <Icon>edit</Icon>
+                <EditIcon />
               </LoadingButton>
               <LoadingButton
                 aria-label="delete"
@@ -43,7 +45,7 @@ export default function ExchangeSettingItem(props: ExchangeSettingItemProps) {
                 loading={isPending}
                 sx={{ minWidth: 'auto', p: 1, color: 'action.active' }}
               >
-                <Icon>delete</Icon>
+                <DeleteIcon />
               </LoadingButton>
             </TableCell>
           );

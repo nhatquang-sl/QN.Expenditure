@@ -9,29 +9,18 @@ import NotFound from 'components/errors/not-found';
 import { useInitAuth } from 'features/auth/hooks/use-init-auth';
 
 import Login from 'features/auth/login';
-import LoginHistory from 'features/auth/login-history';
-import RegisterConfirm from 'features/auth/register-confirm';
-import RequestActivateEmail from 'features/auth/request-activate-email';
-import CandleAnalytics from 'features/bnb/candle-analytics';
-import SpotGrid from 'features/bnb/spot-grids';
-import SpotGridCreate from 'features/bnb/spot-grids/create';
-import SpotGridList from 'features/bnb/spot-grids/list';
-import SpotGridUpdate from 'features/bnb/spot-grids/update';
-import BnbSpotOrders from 'features/bnb/spot-orders';
-import BnbSpotOrdersSyncSettings from 'features/bnb/sync-settings';
-import Landing from 'features/landing';
 import Header from 'features/layout/header';
 import Main from 'features/layout/main';
 import Sidebar from 'features/layout/sidebar';
-import ExchangeSetting from 'features/settings/exchange-setting';
-import ExchangeSettingCreate from 'features/settings/exchange-setting/create';
-import ExchangeSettingUpdate from 'features/settings/exchange-setting/update';
-import SyncSetting from 'features/settings/sync-setting';
-import SyncSettingCreate from 'features/settings/sync-setting/create';
-import SyncSettingUpdate from 'features/settings/sync-setting/update';
-import Signals from 'features/signal/signals';
-import TradeHistory from 'features/trade/trade-history';
+import { setSessionExpiredHandler } from 'store';
 import './App.css';
+
+// Route-level code splitting: each screen's chunk (and heavy deps such as charts and
+// date pickers) is only downloaded when the route is first visited.
+const lazyPage =
+  (load: () => Promise<{ default: React.ComponentType }>) =>
+  async () => ({ Component: (await load()).default });
+
 const defaultTheme = createTheme();
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -49,11 +38,11 @@ const router = createBrowserRouter([
   },
   {
     path: '/request-activate-email',
-    element: <RequestActivateEmail />,
+    lazy: lazyPage(() => import('features/auth/request-activate-email')),
   },
   {
     path: '/register-confirm',
-    element: <RegisterConfirm />,
+    lazy: lazyPage(() => import('features/auth/register-confirm')),
   },
   {
     path: '/',
@@ -69,58 +58,58 @@ const router = createBrowserRouter([
     ),
     errorElement: <NotFound />,
     children: [
-      { index: true, element: <Landing /> },
+      { index: true, lazy: lazyPage(() => import('features/landing')) },
       {
         path: 'login-history',
-        element: <LoginHistory />,
+        lazy: lazyPage(() => import('features/auth/login-history')),
       },
       {
         path: 'settings/exchange-setting',
-        element: <ExchangeSetting />,
+        lazy: lazyPage(() => import('features/settings/exchange-setting')),
         children: [
-          { index: true, element: <ExchangeSettingCreate /> },
-          { path: ':exchangeName', element: <ExchangeSettingUpdate /> },
+          { index: true, lazy: lazyPage(() => import('features/settings/exchange-setting/create')) },
+          { path: ':exchangeName', lazy: lazyPage(() => import('features/settings/exchange-setting/update')) },
         ],
       },
       {
         path: 'sync/sync-setting',
-        element: <SyncSetting />,
+        lazy: lazyPage(() => import('features/settings/sync-setting')),
         children: [
-          { index: true, element: <SyncSettingCreate /> },
-          { path: ':symbol', element: <SyncSettingUpdate /> },
+          { index: true, lazy: lazyPage(() => import('features/settings/sync-setting/create')) },
+          { path: ':symbol', lazy: lazyPage(() => import('features/settings/sync-setting/update')) },
         ],
       },
       {
         path: 'bnb/sync-settings',
-        element: <BnbSpotOrdersSyncSettings />,
+        lazy: lazyPage(() => import('features/bnb/sync-settings')),
       },
       {
         path: 'bnb/spot-orders',
-        element: <BnbSpotOrders />,
+        lazy: lazyPage(() => import('features/bnb/spot-orders')),
       },
       {
         path: 'bnb/spot-grids',
-        element: <SpotGrid />,
+        lazy: lazyPage(() => import('features/bnb/spot-grids')),
         children: [
-          { index: true, element: <SpotGridList /> },
-          { path: 'create', element: <SpotGridCreate /> },
+          { index: true, lazy: lazyPage(() => import('features/bnb/spot-grids/list')) },
+          { path: 'create', lazy: lazyPage(() => import('features/bnb/spot-grids/create')) },
           {
             path: ':id',
-            element: <SpotGridUpdate />,
+            lazy: lazyPage(() => import('features/bnb/spot-grids/update')),
           },
         ],
       },
       {
         path: '/candle-analytics',
-        element: <CandleAnalytics />,
+        lazy: lazyPage(() => import('features/bnb/candle-analytics')),
       },
       {
         path: 'trade/history/:symbol?',
-        element: <TradeHistory />,
+        lazy: lazyPage(() => import('features/trade/trade-history')),
       },
       {
         path: 'signals',
-        element: <Signals />,
+        lazy: lazyPage(() => import('features/signal/signals')),
       },
       // {
       //   path: 'bnb/spot-grids/create',
@@ -129,6 +118,9 @@ const router = createBrowserRouter([
     ],
   },
 ]);
+
+// Client-side redirect on session expiry, so the app bundle is not downloaded and executed twice.
+setSessionExpiredHandler(() => router.navigate('/login', { replace: true }));
 
 function AuthInitializer({ children }: { children: React.ReactNode }) {
   const { isLoading } = useInitAuth();

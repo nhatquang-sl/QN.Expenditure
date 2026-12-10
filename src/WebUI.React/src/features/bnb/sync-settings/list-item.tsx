@@ -1,4 +1,6 @@
-import { CircularProgress, Icon, IconButton, TableCell, TableRow } from '@mui/material';
+import DeleteIcon from '@mui/icons-material/Delete';
+import SyncIcon from '@mui/icons-material/Sync';
+import { CircularProgress, IconButton, TableCell, TableRow } from '@mui/material';
 import { MobileDateTimePicker } from '@mui/x-date-pickers';
 import dayjs, { Dayjs } from 'dayjs';
 
@@ -84,10 +86,10 @@ const SyncSettingItem = (props: {
         ) : (
           <>
             <IconButton aria-label="delete" onClick={handleDelete} disabled={loading}>
-              <Icon>delete</Icon>
+              <DeleteIcon />
             </IconButton>
             <IconButton aria-label="sync" onClick={handleSync} disabled={loading}>
-              <Icon>sync</Icon>
+              <SyncIcon />
             </IconButton>
           </>
         )}
