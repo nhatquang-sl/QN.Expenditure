@@ -12,13 +12,13 @@ namespace Auth.Infrastructure.Identity
     {
         private readonly JwtConfig _jwtConfig = jwtConfig.Value;
 
-        public static int AccessTokenExpiresMinutes => 5;
+        public static int AccessTokenExpiresDays => 30;
         public static int RefreshTokenExpiresMinutes => 5 * 60;
         public static int RefreshTokenExpiresDaysRemembered => 30;
 
         public (string accessToken, string refreshToken, DateTime accessTokenExpires, DateTime refreshTokenExpires) GenerateTokens(UserProfileDto userProfile, bool rememberMe)
         {
-            var accessTokenExpires = DateTime.UtcNow.AddMinutes(AccessTokenExpiresMinutes);
+            var accessTokenExpires = DateTime.UtcNow.AddDays(AccessTokenExpiresDays);
             var refreshTokenExpires = rememberMe
                 ? DateTime.UtcNow.AddDays(RefreshTokenExpiresDaysRemembered)
                 : DateTime.UtcNow.AddMinutes(RefreshTokenExpiresMinutes);
