@@ -65,7 +65,16 @@ jobs:
             ui:
               - 'src/WebUI.React/**'
             api:
+              # Every project WebAPI references (directly or transitively) must be listed,
+              # otherwise changes there never trigger a rebuild of the API image.
               - 'src/WebAPI/**'
+              - 'src/Auth/**'
+              - 'src/Cex/**'
+              - 'src/Libs/**'
+              - 'src/Aspire/ServiceDefaults/**'
+              - 'Directory.Packages.props'
+              - 'Directory.Build.props'
+              - 'NuGet.Config'
 
   go-auth-bot:
     needs: detect-changes
