@@ -15,32 +15,61 @@ import (
 	"trading_bot/internal/marketdata"
 )
 
-const baseURL = "https://api.kucoin.com"
+const (
+	defaultBaseURL = "https://api.kucoin.com"
+
+	// maxCandlesPerRequest is KuCoin's hard cap on rows returned by /api/v1/market/candles.
+	maxCandlesPerRequest = 1500
+)
 
 // Service calls the KuCoin REST API for market data and (when credentials are
 // provided) authenticated account operations.
 // It normalizes domain symbols (BTCUSDT) to KuCoin format (BTC-USDT) at the boundary,
-// reverses the newest-first response to oldest-first, and marks all returned candles
-// as closed (REST candles are always fully closed).
+// reverses the newest-first response to oldest-first, and drops the in-progress candle
+// (KuCoin always includes the currently forming candle as the newest row).
 type Service struct {
 	httpClient *http.Client
 	cfg        Config
+	baseURL    string
+	now        func() time.Time
 }
 
 // NewService returns a Service configured with the given credentials.
 // Pass an empty Config{} for unauthenticated (public endpoint) use.
+// Config.BaseUrl defaults to https://api.kucoin.com when empty.
 func NewService(cfg Config) *Service {
+	baseURL := strings.TrimRight(cfg.BaseUrl, "/")
+	if baseURL == "" {
+		baseURL = defaultBaseURL
+	}
 	return &Service{
 		httpClient: &http.Client{Timeout: 30 * time.Second},
 		cfg:        cfg,
+		baseURL:    baseURL,
+		now:        time.Now,
 	}
 }
 
 // GetClosedCandles fetches up to limit closed candles for symbol+timeframe from KuCoin,
 // returned oldest-first. symbol must be in canonical form (e.g. "BTCUSDT").
+//
+// An explicit startAt/endAt window is always sent: without it KuCoin returns only the
+// latest 100 rows. The window covers limit+1 periods so that, after the in-progress
+// candle is dropped, limit closed candles remain. limit must be in 1..1499.
 func (s *Service) GetClosedCandles(ctx context.Context, symbol, timeframe string, limit int) ([]marketdata.Candle, error) {
+	if limit < 1 || limit >= maxCandlesPerRequest {
+		return nil, fmt.Errorf("kucoin: candle limit must be between 1 and %d, got %d", maxCandlesPerRequest-1, limit)
+	}
+	dur, err := timeframeDuration(timeframe)
+	if err != nil {
+		return nil, err
+	}
+
+	now := s.now().UTC()
+	startAt := now.Add(-dur * time.Duration(limit+1))
 	kuCoinSymbol := toKuCoinSymbol(symbol)
-	url := fmt.Sprintf("%s/api/v1/market/candles?type=%s&symbol=%s", baseURL, timeframe, kuCoinSymbol)
+	url := fmt.Sprintf("%s/api/v1/market/candles?type=%s&symbol=%s&startAt=%d&endAt=%d",
+		s.baseURL, timeframe, kuCoinSymbol, startAt.Unix(), now.Unix())
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -71,11 +100,13 @@ func (s *Service) GetClosedCandles(ctx context.Context, symbol, timeframe string
 	}
 
 	candles := make([]marketdata.Candle, 0, len(rows))
-	dur := timeframeDuration(timeframe)
 	for _, row := range rows {
-		c, err := parseRow(row, symbol, timeframe, dur)
+		c, err := parseRow(row, symbol, timeframe, dur, now)
 		if err != nil {
 			return nil, err
+		}
+		if !c.IsClosed {
+			continue // in-progress candle: evaluating it would repaint signals
 		}
 		candles = append(candles, c)
 	}
@@ -195,7 +226,7 @@ func (s *Service) newAuthRequest(ctx context.Context, method, path, body string)
 	sign := base64.StdEncoding.EncodeToString(hmacSHA256([]byte(s.cfg.APISecret), []byte(preHash)))
 	passphrase := base64.StdEncoding.EncodeToString(hmacSHA256([]byte(s.cfg.APISecret), []byte(s.cfg.Passphrase)))
 
-	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, strings.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, s.baseURL+path, strings.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +259,8 @@ func toKuCoinSymbol(symbol string) string {
 
 // parseRow converts a KuCoin candle row to a Candle.
 // KuCoin row format: [timestamp, open, close, high, low, volume, turnover]
-func parseRow(row []string, symbol, timeframe string, dur time.Duration) (marketdata.Candle, error) {
+// IsClosed is true once the candle's CloseTime (OpenTime + dur) is at or before now.
+func parseRow(row []string, symbol, timeframe string, dur time.Duration, now time.Time) (marketdata.Candle, error) {
 	if len(row) < 7 {
 		return marketdata.Candle{}, fmt.Errorf("kucoin: unexpected row length %d", len(row))
 	}
@@ -259,49 +291,52 @@ func parseRow(row []string, symbol, timeframe string, dur time.Duration) (market
 	}
 
 	openTime := time.Unix(ts, 0).UTC()
+	closeTime := openTime.Add(dur)
 	return marketdata.Candle{
 		Symbol:    symbol,
 		Timeframe: timeframe,
 		OpenTime:  openTime,
-		CloseTime: openTime.Add(dur),
+		CloseTime: closeTime,
 		Open:      open,
 		High:      high,
 		Low:       low,
 		Close:     close,
 		Volume:    volume,
-		IsClosed:  true, // REST API only returns fully closed candles
+		IsClosed:  !closeTime.After(now),
 	}, nil
 }
 
-func timeframeDuration(timeframe string) time.Duration {
+// timeframeDuration maps a KuCoin candle type to its length. Unknown types are an error:
+// a wrong duration would silently mislabel the in-progress candle as closed.
+func timeframeDuration(timeframe string) (time.Duration, error) {
 	switch timeframe {
 	case "1min":
-		return time.Minute
+		return time.Minute, nil
 	case "3min":
-		return 3 * time.Minute
+		return 3 * time.Minute, nil
 	case "5min":
-		return 5 * time.Minute
+		return 5 * time.Minute, nil
 	case "15min":
-		return 15 * time.Minute
+		return 15 * time.Minute, nil
 	case "30min":
-		return 30 * time.Minute
+		return 30 * time.Minute, nil
 	case "1hour":
-		return time.Hour
+		return time.Hour, nil
 	case "2hour":
-		return 2 * time.Hour
+		return 2 * time.Hour, nil
 	case "4hour":
-		return 4 * time.Hour
+		return 4 * time.Hour, nil
 	case "6hour":
-		return 6 * time.Hour
+		return 6 * time.Hour, nil
 	case "8hour":
-		return 8 * time.Hour
+		return 8 * time.Hour, nil
 	case "12hour":
-		return 12 * time.Hour
+		return 12 * time.Hour, nil
 	case "1day":
-		return 24 * time.Hour
+		return 24 * time.Hour, nil
 	case "1week":
-		return 7 * 24 * time.Hour
+		return 7 * 24 * time.Hour, nil
 	default:
-		return time.Hour
+		return 0, fmt.Errorf("kucoin: unsupported timeframe %q", timeframe)
 	}
 }

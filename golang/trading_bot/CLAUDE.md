@@ -31,7 +31,7 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) { ...
 
 | Feature | Operation | Package | Key dependencies |
 |---|---|---|---|
-| `candidatetrade` | `find` | `application/candidatetrade/find` | `kucoin.Service`, `indicator.Engine`, `strategy.Strategy`, `generated.Queries` |
+| `candidatetrade` | `find` | `application/candidatetrade/find` | `CandleSource` (`kucoin.Service`), `indicator.Engine`, `strategy.Strategy`, `TradeInserter` (`generated.Queries`) |
 | `candidatetrade` | `process` | `application/candidatetrade/process` | `risk.RiskContextService`, `risk.HardRiskGate`, `papertrading.PaperTradingEngine`, `generated.Queries` |
 | `portfolio` | `sync` | `application/portfolio/sync` | `kucoin.Service`, `generated.Queries` |
 
@@ -156,10 +156,10 @@ package "strategy" {
 
 package "application/candidatetrade/find" {
   class handler {
-    - kucoinSvc: *kucoin.Service
+    - candles: CandleSource
     - eng: indicator.Engine
     - strat: strategy.Strategy
-    - queries: *generated.Queries
+    - inserter: TradeInserter
     - seen: map[string]struct{}
     + Handle(Command): Result
   }

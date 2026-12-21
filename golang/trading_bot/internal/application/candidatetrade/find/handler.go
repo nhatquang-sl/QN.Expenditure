@@ -3,6 +3,7 @@ package findcandidatetrade
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -13,7 +14,7 @@ import (
 
 	"trading_bot/internal/database/generated"
 	"trading_bot/internal/indicator"
-	"trading_bot/internal/services/kucoin"
+	"trading_bot/internal/marketdata"
 	"trading_bot/internal/strategy"
 	"trading_bot/internal/strategy/divergence"
 
@@ -34,12 +35,23 @@ type Result struct {
 	TradeId string
 }
 
+// CandleSource supplies closed candles, oldest-first. Satisfied by *kucoin.Service
+// in production and by testutil.FileCandleRepository in tests.
+type CandleSource interface {
+	GetClosedCandles(ctx context.Context, symbol, timeframe string, limit int) ([]marketdata.Candle, error)
+}
+
+// TradeInserter persists a CandidateTrade. Satisfied by *generated.Queries.
+type TradeInserter interface {
+	InsertCandidateTrade(ctx context.Context, arg generated.InsertCandidateTradeParams) (sql.Result, error)
+}
+
 type handler struct {
-	kucoinSvc *kucoin.Service
-	eng       indicator.Engine
-	strat     strategy.Strategy
-	queries   *generated.Queries
-	logger    *slog.Logger
+	candles  CandleSource
+	eng      indicator.Engine
+	strat    strategy.Strategy
+	inserter TradeInserter
+	logger   *slog.Logger
 
 	mu   sync.Mutex
 	seen map[string]struct{}
@@ -47,19 +59,19 @@ type handler struct {
 
 // NewHandler returns a Handler[Command, Result] with all dependencies injected.
 func NewHandler(
-	kucoinSvc *kucoin.Service,
+	candles CandleSource,
 	eng indicator.Engine,
 	strat strategy.Strategy,
-	queries *generated.Queries,
+	inserter TradeInserter,
 	logger *slog.Logger,
 ) app.Handler[Command, Result] {
 	return &handler{
-		kucoinSvc: kucoinSvc,
-		eng:       eng,
-		strat:     strat,
-		queries:   queries,
-		logger:    logger,
-		seen:      make(map[string]struct{}),
+		candles:  candles,
+		eng:      eng,
+		strat:    strat,
+		inserter: inserter,
+		logger:   logger,
+		seen:     make(map[string]struct{}),
 	}
 }
 
@@ -72,7 +84,7 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
 		attribute.Int("candle_limit", cmd.CandleLimit),
 	)
 
-	candles, err := h.kucoinSvc.GetClosedCandles(ctx, cmd.Symbol, cmd.Timeframe, cmd.CandleLimit)
+	candles, err := h.candles.GetClosedCandles(ctx, cmd.Symbol, cmd.Timeframe, cmd.CandleLimit)
 	if err != nil {
 		return Result{}, err
 	}
@@ -104,21 +116,17 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
 		divergence.StrategyVersion,
 	)
 
-	h.mu.Lock()
-	_, duplicate := h.seen[key]
-	if !duplicate {
-		h.seen[key] = struct{}{}
-	}
-	h.mu.Unlock()
-
-	if duplicate {
+	// Reserve the key before inserting so concurrent calls for the same candle insert
+	// at most once. The reservation is released if persistence fails, so the next
+	// poll retries instead of the signal being lost until restart.
+	if !h.reserve(key) {
 		return Result{}, nil // in-memory duplicate within this process run
 	}
 
 	id := newUUID()
 	now := time.Now().UTC()
 
-	result, err := h.queries.InsertCandidateTrade(ctx, generated.InsertCandidateTradeParams{
+	result, err := h.inserter.InsertCandidateTrade(ctx, generated.InsertCandidateTradeParams{
 		Id:              id,
 		Symbol:          lastCandle.Symbol,
 		Timeframe:       lastCandle.Timeframe,
@@ -140,28 +148,52 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
 		CreatedAt:       now,
 	})
 	if err != nil {
+		h.release(key)
 		return Result{}, err
 	}
 
 	affected, err := result.RowsAffected()
 	if err != nil {
+		h.release(key)
 		return Result{}, err
 	}
 
-	if affected == 1 {
-		h.logger.InfoContext(ctx, "candidate_trade_created",
-			slog.String("id", id),
-			slog.String("symbol", lastCandle.Symbol),
-			slog.String("timeframe", lastCandle.Timeframe),
-			slog.String("side", string(sig.Side)),
-			slog.String("strategy_name", divergence.StrategyName),
-			slog.String("strategy_version", divergence.StrategyVersion),
-			slog.String("idempotency_key", key),
-			slog.Int("score", sig.Score),
-		)
+	if affected == 0 {
+		// Row already exists from a previous process run (ON CONFLICT DO NOTHING).
+		// Keep the key reserved and return no TradeId: id was never persisted.
+		return Result{}, nil
 	}
 
+	h.logger.InfoContext(ctx, "candidate_trade_created",
+		slog.String("id", id),
+		slog.String("symbol", lastCandle.Symbol),
+		slog.String("timeframe", lastCandle.Timeframe),
+		slog.String("side", string(sig.Side)),
+		slog.String("strategy_name", divergence.StrategyName),
+		slog.String("strategy_version", divergence.StrategyVersion),
+		slog.String("idempotency_key", key),
+		slog.Int("score", sig.Score),
+	)
+
 	return Result{TradeId: id}, nil
+}
+
+// reserve marks key as seen and reports whether it was newly reserved.
+func (h *handler) reserve(key string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := h.seen[key]; ok {
+		return false
+	}
+	h.seen[key] = struct{}{}
+	return true
+}
+
+// release removes a reservation so the key can be retried on the next poll.
+func (h *handler) release(key string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.seen, key)
 }
 
 func newUUID() string {
