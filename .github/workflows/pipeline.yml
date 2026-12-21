@@ -222,6 +222,12 @@ jobs:
           rsync -az \
             -e "ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/ssh.key -p ${{ secrets.VPS_PORT }}" \
             credentials/appsettings.Production.json ${{ secrets.VPS_USERNAME }}@${{ secrets.VPS_HOST }}:$TARGET_DIR/credentials/appsettings.Production.json
+          # Host ops scripts (disk alert cron). Kept in git so a rebuilt VPS gets them back.
+          rsync -az --chmod=D755,F644 \
+            -e "ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/ssh.key -p ${{ secrets.VPS_PORT }}" \
+            credentials/ops/ ${{ secrets.VPS_USERNAME }}@${{ secrets.VPS_HOST }}:workspace/ops/
+          ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/ssh.key -p ${{ secrets.VPS_PORT }} ${{ secrets.VPS_USERNAME }}@${{ secrets.VPS_HOST }} \
+            'chmod 755 workspace/ops/*.sh && install -m 644 workspace/ops/disk-alert.cron /etc/cron.d/disk-alert'
           ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/ssh.key -p ${{ secrets.VPS_PORT }} ${{ secrets.VPS_USERNAME }}@${{ secrets.VPS_HOST }} \
             'which pulumi || (curl -fsSL https://get.pulumi.com | sh)'
 
