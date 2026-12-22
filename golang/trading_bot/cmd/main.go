@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -14,16 +13,12 @@ import (
 	"syscall"
 	"time"
 
-	migrate "github.com/golang-migrate/migrate/v4"
-	migratepostgres "github.com/golang-migrate/migrate/v4/database/postgres"
-	"github.com/golang-migrate/migrate/v4/source/iofs"
-
 	findcandidatetrade "trading_bot/internal/application/candidatetrade/find"
 	orderclose "trading_bot/internal/application/order/close"
 	ordercreate "trading_bot/internal/application/order/create"
 	orderfill "trading_bot/internal/application/order/fill"
-	riskevaluate "trading_bot/internal/application/risk/evaluate"
 	syncportfolio "trading_bot/internal/application/portfolio/sync"
+	riskevaluate "trading_bot/internal/application/risk/evaluate"
 	"trading_bot/internal/config"
 	tradingbotdb "trading_bot/internal/database"
 	"trading_bot/internal/database/generated"
@@ -67,7 +62,7 @@ func main() {
 	}
 	defer db.Close()
 
-	if err := runMigrations(db); err != nil {
+	if err := tradingbotdb.Migrate(db); err != nil {
 		logger.Error("failed to run migrations", slog.Any("error", err))
 		os.Exit(1)
 	}
@@ -88,12 +83,12 @@ func main() {
 
 	// Risk evaluate handler.
 	gate := riskevaluate.NewHardRiskGate()
-	riskEvalHandler := riskevaluate.NewHandler(queries, gate, cfg.RiskLimits, logger)
+	riskEvalHandler := riskevaluate.NewHandler(db, gate, cfg.RiskLimits, logger)
 
 	// Order lifecycle handlers.
-	orderCreateHandler := ordercreate.NewHandler(queries, logger)
-	orderFillHandler := orderfill.NewHandler(queries, kucoinSvc, logger)
-	orderCloseHandler := orderclose.NewHandler(queries, kucoinSvc, logger)
+	orderCreateHandler := ordercreate.NewHandler(db, logger)
+	orderFillHandler := orderfill.NewHandler(db, kucoinSvc, logger)
+	orderCloseHandler := orderclose.NewHandler(db, kucoinSvc, logger)
 
 	interval := time.Duration(cfg.TradingBot.PollIntervalSeconds) * time.Second
 	logger.Info("trading bot started",
@@ -251,23 +246,4 @@ func startAPIServer(
 	}()
 
 	return srv
-}
-
-func runMigrations(db *sql.DB) error {
-	src, err := iofs.New(tradingbotdb.MigrationsFS, "migrations")
-	if err != nil {
-		return err
-	}
-	driver, err := migratepostgres.WithInstance(db, &migratepostgres.Config{})
-	if err != nil {
-		return err
-	}
-	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
-	if err != nil {
-		return err
-	}
-	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
-		return err
-	}
-	return nil
 }

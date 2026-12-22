@@ -2,6 +2,7 @@ package riskevaluate
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -24,6 +25,7 @@ type Result struct {
 }
 
 type handler struct {
+	db      *sql.DB
 	queries *generated.Queries
 	gate    *HardRiskGate
 	limits  RiskLimits
@@ -33,13 +35,14 @@ type handler struct {
 // NewHandler wires dependencies and returns a Handler that runs: portfolio
 // snapshot → risk context assembly → hard gate → risk decision persistence.
 func NewHandler(
-	queries *generated.Queries,
+	db *sql.DB,
 	gate *HardRiskGate,
 	limits RiskLimits,
 	logger *slog.Logger,
 ) app.Handler[Command, Result] {
 	return &handler{
-		queries: queries,
+		db:      db,
+		queries: generated.New(db),
 		gate:    gate,
 		limits:  limits,
 		logger:  logger,

@@ -3,13 +3,14 @@ package orderclose
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
 	"trading_bot/internal/database/generated"
-	"trading_bot/internal/services/kucoin"
+	"trading_bot/internal/marketdata"
 
 	app "qn.expenditure/shared/app"
 )
@@ -26,16 +27,22 @@ type Result struct {
 
 const closeCandleTimeframe = "15min"
 
+// CandleSource supplies closed candles, oldest-first. Satisfied by *kucoin.Service.
+type CandleSource interface {
+	GetClosedCandles(ctx context.Context, symbol, timeframe string, limit int) ([]marketdata.Candle, error)
+}
+
 type handler struct {
-	queries   *generated.Queries
-	kucoinSvc *kucoin.Service
-	logger    *slog.Logger
+	db      *sql.DB
+	queries *generated.Queries
+	candles CandleSource
+	logger  *slog.Logger
 }
 
 // NewHandler returns a Handler that closes a FILLED paper order: fetches current
 // exit price, writes a TradeOutcome, and zeroes the position.
-func NewHandler(queries *generated.Queries, kucoinSvc *kucoin.Service, logger *slog.Logger) app.Handler[Command, Result] {
-	return &handler{queries: queries, kucoinSvc: kucoinSvc, logger: logger}
+func NewHandler(db *sql.DB, candles CandleSource, logger *slog.Logger) app.Handler[Command, Result] {
+	return &handler{db: db, queries: generated.New(db), candles: candles, logger: logger}
 }
 
 func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
@@ -52,7 +59,7 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
 	}
 
 	// 3. Fetch current exit price from KuCoin (latest 15min candle close).
-	candles, err := h.kucoinSvc.GetClosedCandles(ctx, order.Symbol, closeCandleTimeframe, 1)
+	candles, err := h.candles.GetClosedCandles(ctx, order.Symbol, closeCandleTimeframe, 1)
 	if err != nil {
 		return Result{}, fmt.Errorf("order/close: fetching current price for %s: %w", order.Symbol, err)
 	}

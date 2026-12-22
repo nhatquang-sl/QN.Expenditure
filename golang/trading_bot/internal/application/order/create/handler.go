@@ -3,6 +3,7 @@ package ordercreate
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"time"
@@ -19,14 +20,15 @@ type Command struct{}
 type Result struct{}
 
 type handler struct {
+	db      *sql.DB
 	queries *generated.Queries
 	logger  *slog.Logger
 }
 
 // NewHandler returns a Handler that creates OPEN paper orders for every approved
 // risk decision that does not yet have a corresponding paper order.
-func NewHandler(queries *generated.Queries, logger *slog.Logger) app.Handler[Command, Result] {
-	return &handler{queries: queries, logger: logger}
+func NewHandler(db *sql.DB, logger *slog.Logger) app.Handler[Command, Result] {
+	return &handler{db: db, queries: generated.New(db), logger: logger}
 }
 
 func (h *handler) Handle(ctx context.Context, _ Command) (Result, error) {
