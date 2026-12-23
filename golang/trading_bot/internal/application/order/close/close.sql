@@ -1,7 +1,7 @@
--- name: GetFilledPaperOrder :one
-SELECT id, candidate_id, risk_decision_id, symbol, side, quantity, fill_price, status, created_at, updated_at
+-- name: GetPaperOrder :one
+SELECT *
 FROM paper_orders
-WHERE id = $1 AND status = 'FILLED';
+WHERE id = $1;
 
 -- name: GetPaperFillByOrderId :one
 SELECT id, candidate_id, paper_order_id, quantity, price, executed_at

@@ -100,3 +100,23 @@ func TestHandle_CandleSourceError_LeavesOrderOpen(t *testing.T) {
 	require.NoError(t, err, "per-order errors are logged, not returned")
 	assert.Equal(t, "OPEN", orderStatus(t, db, orderId))
 }
+
+// Bug 2: each fill used to overwrite the symbol's single position row.
+func TestHandle_TwoBuyFillsOnSymbol_CreateTwoLots(t *testing.T) {
+	db := testutil.Postgres(t)
+	first := seedOpenOrder(t, db, "BUY", 100, 2)
+	second := seedOpenOrder(t, db, "BUY", 100, 3)
+
+	runFill(t, db, candle(orderCreatedAt.Add(15*time.Minute), 95, 105))
+
+	assert.Equal(t, 2, testutil.CountRows(t, db, "positions"))
+	assert.Equal(t, 2.0, lotQuantity(t, db, first))
+	assert.Equal(t, 3.0, lotQuantity(t, db, second))
+}
+
+func lotQuantity(t *testing.T, db *sql.DB, orderId string) float64 {
+	t.Helper()
+	var qty float64
+	require.NoError(t, db.QueryRow(`SELECT quantity FROM positions WHERE paper_order_id = $1`, orderId).Scan(&qty))
+	return qty
+}

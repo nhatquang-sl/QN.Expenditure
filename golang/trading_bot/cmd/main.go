@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -214,7 +215,14 @@ func startAPIServer(
 		}
 
 		result, err := closeHandler.Handle(r.Context(), orderclose.Command{PaperOrderId: paperOrderId})
-		if err != nil {
+		switch {
+		case errors.Is(err, orderclose.ErrOrderNotFound):
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		case errors.Is(err, orderclose.ErrOrderNotClosable):
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		case err != nil:
 			logger.ErrorContext(r.Context(), "order/close error",
 				slog.String("paper_order_id", paperOrderId),
 				slog.Any("error", err),

@@ -3,8 +3,10 @@ package orderclose_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -74,11 +76,117 @@ func TestHandle_BuyClosedAtLoss_NegativePnL(t *testing.T) {
 	assert.InDelta(t, -20.0, result.NetPnL, 1e-9)
 }
 
-func TestHandle_UnknownOrder_ReturnsErrorAndWritesNothing(t *testing.T) {
+func TestHandle_UnknownOrder_ReturnsErrOrderNotFound(t *testing.T) {
 	db := testutil.Postgres(t)
 
 	_, err := newHandler(db, 110).Handle(context.Background(), orderclose.Command{PaperOrderId: "does-not-exist"})
 
-	assert.Error(t, err)
+	assert.True(t, errors.Is(err, orderclose.ErrOrderNotFound), "got %v", err)
 	assert.Equal(t, 0, testutil.CountRows(t, db, "trade_outcomes"))
+}
+
+// Bug 3: an order could be closed repeatedly, writing a new outcome each time.
+func TestHandle_CloseTwice_SecondReturnsErrOrderNotClosable(t *testing.T) {
+	db := testutil.Postgres(t)
+	seed := testutil.SeedFilledBuy(t, db, "BTCUSDT", 2, 100)
+	h := newHandler(db, 110)
+
+	_, err := h.Handle(context.Background(), orderclose.Command{PaperOrderId: seed.OrderId})
+	require.NoError(t, err)
+
+	_, err = h.Handle(context.Background(), orderclose.Command{PaperOrderId: seed.OrderId})
+
+	assert.True(t, errors.Is(err, orderclose.ErrOrderNotClosable), "got %v", err)
+	assert.Equal(t, 1, testutil.CountRows(t, db, "trade_outcomes"))
+	assert.Equal(t, "CLOSED", orderStatus(t, db, seed.OrderId))
+}
+
+// All callers pass the FILLED pre-check together; only the conditional claim
+// inside the transaction stops the second close.
+func TestHandle_ConcurrentCloses_ExactlyOneSucceeds(t *testing.T) {
+	db := testutil.Postgres(t)
+	seed := testutil.SeedFilledBuy(t, db, "BTCUSDT", 2, 100)
+	const callers = 8
+	// Every caller has passed the FILLED pre-check once it reaches the price
+	// fetch; holding them there until all arrive forces the race onto the claim.
+	barrier := &barrierCandles{inner: priceSource(110)}
+	barrier.arrived.Add(callers)
+	h := orderclose.NewHandler(db, barrier, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	errs := make([]error, callers)
+	var wg sync.WaitGroup
+	for i := range callers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = h.Handle(context.Background(), orderclose.Command{PaperOrderId: seed.OrderId})
+		}()
+	}
+	wg.Wait()
+
+	succeeded := 0
+	for _, err := range errs {
+		if err == nil {
+			succeeded++
+			continue
+		}
+		assert.True(t, errors.Is(err, orderclose.ErrOrderNotClosable), "got %v", err)
+	}
+	assert.Equal(t, 1, succeeded)
+	assert.Equal(t, 1, testutil.CountRows(t, db, "trade_outcomes"))
+}
+
+func TestHandle_OpenOrder_ReturnsErrOrderNotClosable(t *testing.T) {
+	db := testutil.Postgres(t)
+	candidateId := testutil.SeedCandidate(t, db, testutil.CandidateSeed{})
+	decisionId := testutil.SeedDecision(t, db, candidateId, "APPROVE", 200)
+	orderId := testutil.SeedOrder(t, db, testutil.OrderSeed{
+		CandidateId: candidateId, RiskDecisionId: decisionId, Quantity: 2, FillPrice: 100,
+	})
+
+	_, err := newHandler(db, 110).Handle(context.Background(), orderclose.Command{PaperOrderId: orderId})
+
+	assert.True(t, errors.Is(err, orderclose.ErrOrderNotClosable), "got %v", err)
+	assert.Equal(t, "OPEN", orderStatus(t, db, orderId))
+	assert.Equal(t, 0, testutil.CountRows(t, db, "trade_outcomes"))
+}
+
+// Bug 2: closing one order used to zero every position on the symbol.
+func TestHandle_TwoLotsOnSymbol_ClosingOneLeavesTheOtherOpen(t *testing.T) {
+	db := testutil.Postgres(t)
+	first := testutil.SeedFilledBuy(t, db, "BTCUSDT", 2, 100)
+	second := testutil.SeedFilledBuy(t, db, "BTCUSDT", 3, 105)
+
+	_, err := newHandler(db, 110).Handle(context.Background(), orderclose.Command{PaperOrderId: first.OrderId})
+	require.NoError(t, err)
+
+	assert.True(t, lotClosed(t, db, first.OrderId))
+	assert.False(t, lotClosed(t, db, second.OrderId), "the other lot on BTCUSDT stays open")
+	assert.Equal(t, "FILLED", orderStatus(t, db, second.OrderId))
+}
+
+// barrierCandles blocks each caller until arrived reaches zero.
+type barrierCandles struct {
+	inner   testutil.StaticCandles
+	arrived sync.WaitGroup
+}
+
+func (b *barrierCandles) GetClosedCandles(ctx context.Context, symbol, timeframe string, limit int) ([]marketdata.Candle, error) {
+	b.arrived.Done()
+	b.arrived.Wait()
+	return b.inner.GetClosedCandles(ctx, symbol, timeframe, limit)
+}
+
+func orderStatus(t *testing.T, db *sql.DB, orderId string) string {
+	t.Helper()
+	var status string
+	require.NoError(t, db.QueryRow(`SELECT status FROM paper_orders WHERE id = $1`, orderId).Scan(&status))
+	return status
+}
+
+func lotClosed(t *testing.T, db *sql.DB, orderId string) bool {
+	t.Helper()
+	var closedAt sql.NullTime
+	require.NoError(t, db.QueryRow(`SELECT closed_at FROM positions WHERE paper_order_id = $1`, orderId).Scan(&closedAt))
+	return closedAt.Valid
 }
