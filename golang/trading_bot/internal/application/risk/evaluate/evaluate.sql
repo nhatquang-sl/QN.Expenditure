@@ -12,9 +12,9 @@ FROM account_balances
 ORDER BY asset;
 
 -- name: GetOpenPositions :many
-SELECT id, candidate_id, symbol, asset, quantity, avg_entry_price, current_price, unrealized_pnl, created_at, updated_at
+SELECT *
 FROM positions
-WHERE quantity > 0
+WHERE closed_at IS NULL
 ORDER BY symbol;
 
 -- name: InsertPortfolioSnapshot :exec
@@ -28,7 +28,7 @@ FROM trade_outcomes
 WHERE closed_at >= $1;
 
 -- name: GetRecentTradeOutcomes :many
-SELECT id, candidate_id, paper_fill_id, entry_price, exit_price, quantity, gross_pnl, net_pnl, closed_at
+SELECT *
 FROM trade_outcomes
 ORDER BY closed_at DESC
 LIMIT $1;
@@ -42,3 +42,44 @@ ON CONFLICT (candidate_id) DO NOTHING;
 INSERT INTO risk_decisions (id, candidate_id, risk_context_id, decision, position_size, reasons, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (candidate_id) DO NOTHING;
+
+-- name: GetOpenBuyOrdersExposure :many
+-- OPEN BUY orders reserve a position slot and cash before they fill.
+SELECT symbol,
+       COUNT(*)::INTEGER                                   AS order_count,
+       COALESCE(SUM(quantity * fill_price), 0)::DOUBLE PRECISION AS notional
+FROM paper_orders
+WHERE status = 'OPEN'
+  AND side = 'BUY'
+GROUP BY symbol
+ORDER BY symbol;
+
+-- name: GetPaperCashLedger :one
+-- Inputs to the virtual cash balance: start + realised - open lot cost - OPEN BUY notional.
+SELECT
+    (SELECT COALESCE(SUM(net_pnl), 0) FROM trade_outcomes)::DOUBLE PRECISION AS realised_pnl,
+    (SELECT COALESCE(SUM(quantity * avg_entry_price), 0) FROM positions WHERE closed_at IS NULL)::DOUBLE PRECISION AS open_lot_cost,
+    (SELECT COALESCE(SUM(quantity * fill_price), 0) FROM paper_orders WHERE status = 'OPEN' AND side = 'BUY')::DOUBLE PRECISION AS open_buy_notional;
+
+-- name: GetOpenSellOrderBySymbol :one
+SELECT id, candidate_id, symbol, quantity, fill_price, created_at
+FROM paper_orders
+WHERE symbol = $1
+  AND side = 'SELL'
+  AND status = 'OPEN'
+ORDER BY created_at
+LIMIT 1;
+
+-- name: GetRiskDecisionByCandidate :one
+SELECT id, candidate_id, risk_context_id, decision, position_size, reasons, created_at
+FROM risk_decisions
+WHERE candidate_id = $1;
+
+-- name: GetCandidatesWithoutDecision :many
+-- Candidates whose evaluation failed or never ran, still fresh enough to act on.
+SELECT ct.id
+FROM candidate_trades ct
+LEFT JOIN risk_decisions rd ON rd.candidate_id = ct.id
+WHERE rd.id IS NULL
+  AND ct.created_at >= $1
+ORDER BY ct.created_at, ct.id;

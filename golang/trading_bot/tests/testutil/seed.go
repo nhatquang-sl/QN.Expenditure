@@ -126,12 +126,13 @@ func SeedFill(t *testing.T, db *sql.DB, candidateId, orderId string, quantity, p
 	return id
 }
 
-func SeedPosition(t *testing.T, db *sql.DB, candidateId, symbol string, quantity, price float64) string {
+// SeedPosition inserts an open lot for the filled order orderId.
+func SeedPosition(t *testing.T, db *sql.DB, candidateId, orderId, symbol string, quantity, price float64) string {
 	t.Helper()
 	id := newId()
 	now := time.Now().UTC()
-	must(t, generated.New(db).UpsertPosition(context.Background(), generated.UpsertPositionParams{
-		Id: id, CandidateId: candidateId, Symbol: symbol, Asset: symbol,
+	must(t, generated.New(db).InsertPosition(context.Background(), generated.InsertPositionParams{
+		Id: id, CandidateId: candidateId, PaperOrderId: orderId, Symbol: symbol, Asset: symbol,
 		Quantity: quantity, AvgEntryPrice: price, CurrentPrice: price, CreatedAt: now, UpdatedAt: now,
 	}), "seeding position")
 	return id
@@ -160,7 +161,7 @@ func SeedFilledBuy(t *testing.T, db *sql.DB, symbol string, quantity, price floa
 		Quantity: quantity, FillPrice: price, Status: "FILLED",
 	})
 	fillId := SeedFill(t, db, candidateId, orderId, quantity, price)
-	SeedPosition(t, db, candidateId, symbol, quantity, price)
+	SeedPosition(t, db, candidateId, orderId, symbol, quantity, price)
 	return FilledOrderSeed{CandidateId: candidateId, OrderId: orderId, FillId: fillId}
 }
 

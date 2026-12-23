@@ -54,8 +54,11 @@ CREATE TABLE positions (
     unrealized_pnl  DOUBLE PRECISION NOT NULL,
     created_at      TIMESTAMPTZ      NOT NULL,
     updated_at      TIMESTAMPTZ      NOT NULL,
-    UNIQUE (symbol)
+    paper_order_id  TEXT             NOT NULL REFERENCES paper_orders (id),
+    closed_at       TIMESTAMPTZ      NULL,
+    UNIQUE (paper_order_id)
 );
+CREATE INDEX positions_open_symbol_idx ON positions (symbol) WHERE closed_at IS NULL;
 
 CREATE TABLE risk_contexts (
     id                    TEXT        NOT NULL PRIMARY KEY,
@@ -111,5 +114,7 @@ CREATE TABLE trade_outcomes (
     gross_pnl     DOUBLE PRECISION NOT NULL,
     net_pnl       DOUBLE PRECISION NOT NULL,
     closed_at     TIMESTAMPTZ      NOT NULL,
+    close_reason        TEXT       NOT NULL DEFAULT 'MANUAL',
+    exit_paper_order_id TEXT       NULL REFERENCES paper_orders (id),
     UNIQUE (candidate_id)
 );

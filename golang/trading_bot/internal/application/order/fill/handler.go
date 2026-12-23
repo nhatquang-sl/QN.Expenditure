@@ -105,9 +105,10 @@ func (h *handler) tryFill(ctx context.Context, order generated.GetOpenPaperOrder
 		return fmt.Errorf("inserting paper fill: %w", err)
 	}
 
-	if err := h.queries.UpsertPosition(ctx, generated.UpsertPositionParams{
+	if err := h.queries.InsertPosition(ctx, generated.InsertPositionParams{
 		Id:            newUUID(),
 		CandidateId:   order.CandidateId,
+		PaperOrderId:  order.Id,
 		Symbol:        order.Symbol,
 		Asset:         baseAsset(order.Symbol),
 		Quantity:      order.Quantity,
@@ -117,7 +118,7 @@ func (h *handler) tryFill(ctx context.Context, order generated.GetOpenPaperOrder
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}); err != nil {
-		return fmt.Errorf("upserting position: %w", err)
+		return fmt.Errorf("inserting position: %w", err)
 	}
 
 	h.logger.InfoContext(ctx, "paper_order_filled",

@@ -30,7 +30,7 @@ func newHandler(db *sql.DB, exitPrice float64) interface {
 	return orderclose.NewHandler(db, priceSource(exitPrice), slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
-func TestHandle_BuyClosedAtProfit_WritesOutcomeAndZeroesPosition(t *testing.T) {
+func TestHandle_BuyClosedAtProfit_WritesOutcomeAndClosesLot(t *testing.T) {
 	db := testutil.Postgres(t)
 	seed := testutil.SeedFilledBuy(t, db, "BTCUSDT", 2, 100)
 
@@ -39,11 +39,13 @@ func TestHandle_BuyClosedAtProfit_WritesOutcomeAndZeroesPosition(t *testing.T) {
 	require.NoError(t, err)
 	assert.InDelta(t, 20.0, result.NetPnL, 1e-9, "(110 - 100) × 2")
 
-	var candidateId, fillId string
+	var candidateId, fillId, closeReason string
+	var exitOrderId sql.NullString
 	var entry, exit, qty, gross, net float64
 	require.NoError(t, db.QueryRow(`
-		SELECT candidate_id, paper_fill_id, entry_price, exit_price, quantity, gross_pnl, net_pnl
-		FROM trade_outcomes`).Scan(&candidateId, &fillId, &entry, &exit, &qty, &gross, &net))
+		SELECT candidate_id, paper_fill_id, entry_price, exit_price, quantity, gross_pnl, net_pnl,
+		       close_reason, exit_paper_order_id
+		FROM trade_outcomes`).Scan(&candidateId, &fillId, &entry, &exit, &qty, &gross, &net, &closeReason, &exitOrderId))
 	assert.Equal(t, seed.CandidateId, candidateId)
 	assert.Equal(t, seed.FillId, fillId)
 	assert.Equal(t, 100.0, entry)
@@ -51,10 +53,15 @@ func TestHandle_BuyClosedAtProfit_WritesOutcomeAndZeroesPosition(t *testing.T) {
 	assert.Equal(t, 2.0, qty)
 	assert.InDelta(t, 20.0, gross, 1e-9)
 	assert.InDelta(t, 20.0, net, 1e-9, "fees are zero")
+	assert.Equal(t, "MANUAL", closeReason)
+	assert.False(t, exitOrderId.Valid, "a manual close has no exit order")
 
 	var posQty float64
-	require.NoError(t, db.QueryRow(`SELECT quantity FROM positions WHERE symbol = 'BTCUSDT'`).Scan(&posQty))
-	assert.Equal(t, 0.0, posQty)
+	var closedAt sql.NullTime
+	require.NoError(t, db.QueryRow(`SELECT quantity, closed_at FROM positions WHERE paper_order_id = $1`, seed.OrderId).
+		Scan(&posQty, &closedAt))
+	assert.True(t, closedAt.Valid, "the lot is closed")
+	assert.Equal(t, 2.0, posQty, "a closed lot keeps its quantity for history")
 }
 
 func TestHandle_BuyClosedAtLoss_NegativePnL(t *testing.T) {

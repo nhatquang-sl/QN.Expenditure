@@ -27,6 +27,9 @@ type Result struct {
 
 const closeCandleTimeframe = "15min"
 
+// closeReasonManual marks an outcome closed through POST /orders/{id}/close.
+const closeReasonManual = "MANUAL"
+
 // CandleSource supplies closed candles, oldest-first. Satisfied by *kucoin.Service.
 type CandleSource interface {
 	GetClosedCandles(ctx context.Context, symbol, timeframe string, limit int) ([]marketdata.Candle, error)
@@ -40,7 +43,7 @@ type handler struct {
 }
 
 // NewHandler returns a Handler that closes a FILLED paper order: fetches current
-// exit price, writes a TradeOutcome, and zeroes the position.
+// exit price, writes a TradeOutcome, and closes the order's lot.
 func NewHandler(db *sql.DB, candles CandleSource, logger *slog.Logger) app.Handler[Command, Result] {
 	return &handler{db: db, queries: generated.New(db), candles: candles, logger: logger}
 }
@@ -86,16 +89,17 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
 		GrossPnl:    grossPnL,
 		NetPnl:      netPnL,
 		ClosedAt:    now,
+		CloseReason: closeReasonManual,
 	}); err != nil {
 		return Result{}, fmt.Errorf("order/close: inserting trade outcome: %w", err)
 	}
 
-	// 6. Close the position (set quantity → 0).
-	if err := h.queries.ClosePosition(ctx, generated.ClosePositionParams{
-		Symbol:    order.Symbol,
-		UpdatedAt: now,
+	// 6. Close the lot this order opened.
+	if err := h.queries.ClosePositionByOrderId(ctx, generated.ClosePositionByOrderIdParams{
+		PaperOrderId: order.Id,
+		ClosedAt:     now,
 	}); err != nil {
-		return Result{}, fmt.Errorf("order/close: closing position for %s: %w", order.Symbol, err)
+		return Result{}, fmt.Errorf("order/close: closing position for order %s: %w", order.Id, err)
 	}
 
 	h.logger.InfoContext(ctx, "trade_outcome_created",

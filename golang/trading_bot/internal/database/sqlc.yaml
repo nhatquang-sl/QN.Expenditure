@@ -20,3 +20,4 @@ sql:
           risk_decision_id: "RiskDecisionId"
           paper_order_id: "PaperOrderId"
           paper_fill_id: "PaperFillId"
+          exit_paper_order_id: "ExitPaperOrderId"
