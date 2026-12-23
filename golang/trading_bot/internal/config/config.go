@@ -24,7 +24,12 @@ type AppConfig struct {
 		Timeframes          []string
 		PollIntervalSeconds int
 		APIPort             int
-		Indicator           struct {
+		// PaperStartingCashUsdt seeds the virtual paper cash ledger.
+		PaperStartingCashUsdt float64
+		// CandidateMaxAgeMinutes bounds how old a candidate without a decision
+		// may be for the retry sweep to still evaluate it.
+		CandidateMaxAgeMinutes int
+		Indicator              struct {
 			RSIPeriod      int
 			BBPeriod       int
 			BBMultiplier   float64
@@ -102,6 +107,15 @@ func LoadJSONConfig() AppConfig {
 		}
 		if cfg.RiskLimits.MinOrderSizeUsdt == 0 {
 			cfg.RiskLimits.MinOrderSizeUsdt = defaults.MinOrderSizeUsdt
+		}
+		if cfg.RiskLimits.OrderSizeUsdt == 0 {
+			cfg.RiskLimits.OrderSizeUsdt = defaults.OrderSizeUsdt
+		}
+		if cfg.TradingBot.PaperStartingCashUsdt == 0 {
+			cfg.TradingBot.PaperStartingCashUsdt = 10_000
+		}
+		if cfg.TradingBot.CandidateMaxAgeMinutes == 0 {
+			cfg.TradingBot.CandidateMaxAgeMinutes = 15
 		}
 	})
 }

@@ -27,6 +27,9 @@ type handler struct {
 
 // NewHandler returns a Handler that creates OPEN paper orders for every approved
 // risk decision that does not yet have a corresponding paper order.
+//
+// BUY quantity = PositionSize / EntryPrice. SELL quantity = every open lot on
+// the symbol, since a SELL closes all open longs.
 func NewHandler(db *sql.DB, logger *slog.Logger) app.Handler[Command, Result] {
 	return &handler{db: db, queries: generated.New(db), logger: logger}
 }
@@ -39,7 +42,18 @@ func (h *handler) Handle(ctx context.Context, _ Command) (Result, error) {
 
 	now := time.Now().UTC()
 	for _, row := range rows {
-		quantity := row.PositionSize / row.EntryPrice
+		quantity, err := h.orderQuantity(ctx, row)
+		if err != nil {
+			return Result{}, fmt.Errorf("order/create: sizing order for candidate %s: %w", row.CandidateId, err)
+		}
+		if quantity <= 0 {
+			// The lots were closed manually between evaluation and now.
+			h.logger.WarnContext(ctx, "order/create: SELL approved but no open lots remain; skipping",
+				slog.String("candidate_id", row.CandidateId),
+				slog.String("symbol", row.Symbol),
+			)
+			continue
+		}
 		orderId := newUUID()
 		if err := h.queries.InsertPaperOrder(ctx, generated.InsertPaperOrderParams{
 			Id:             orderId,
@@ -61,10 +75,26 @@ func (h *handler) Handle(ctx context.Context, _ Command) (Result, error) {
 			slog.String("symbol", row.Symbol),
 			slog.String("side", row.Side),
 			slog.Float64("fill_price", row.EntryPrice),
+			slog.Float64("quantity", quantity),
 		)
 	}
 
 	return Result{}, nil
+}
+
+func (h *handler) orderQuantity(ctx context.Context, row generated.GetApprovedDecisionsWithoutOrderRow) (float64, error) {
+	if row.Side != "SELL" {
+		return row.PositionSize / row.EntryPrice, nil
+	}
+	lots, err := h.queries.GetOpenLotsBySymbol(ctx, row.Symbol)
+	if err != nil {
+		return 0, fmt.Errorf("fetching open lots for %s: %w", row.Symbol, err)
+	}
+	var quantity float64
+	for _, lot := range lots {
+		quantity += lot.Quantity
+	}
+	return quantity, nil
 }
 
 func newUUID() string {

@@ -1,3 +1,8 @@
+-- name: LockRiskEvaluation :exec
+-- Serialises risk evaluations for the rest of the transaction, so each one sees
+-- the approvals committed before it. Released on commit or rollback.
+SELECT pg_advisory_xact_lock(hashtext('trading_bot:risk_evaluate'));
+
 -- name: GetCandidateTrade :one
 SELECT id, symbol, timeframe, side, entry_price,
        strategy_name, strategy_version,
@@ -5,11 +10,6 @@ SELECT id, symbol, timeframe, side, entry_price,
        divergence_type, score, reasons, idempotency_key, created_at
 FROM candidate_trades
 WHERE id = $1;
-
--- name: GetAccountBalances :many
-SELECT id, asset, total, available, locked, updated_at
-FROM account_balances
-ORDER BY asset;
 
 -- name: GetOpenPositions :many
 SELECT *
@@ -19,8 +19,7 @@ ORDER BY symbol;
 
 -- name: InsertPortfolioSnapshot :exec
 INSERT INTO portfolio_snapshots (id, candidate_id, equity, available_cash, total_exposure, unrealized_pnl, open_positions, captured_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-ON CONFLICT (candidate_id) DO NOTHING;
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 
 -- name: GetDailyPnL :one
 SELECT COALESCE(SUM(net_pnl), 0)::DOUBLE PRECISION AS daily_pnl
@@ -35,51 +34,67 @@ LIMIT $1;
 
 -- name: InsertRiskContext :exec
 INSERT INTO risk_contexts (id, candidate_id, portfolio_snapshot_id, generated_at, raw_json)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (candidate_id) DO NOTHING;
+VALUES ($1, $2, $3, $4, $5);
 
 -- name: InsertRiskDecision :exec
 INSERT INTO risk_decisions (id, candidate_id, risk_context_id, decision, position_size, reasons, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (candidate_id) DO NOTHING;
+VALUES ($1, $2, $3, $4, $5, $6, $7);
 
--- name: GetOpenBuyOrdersExposure :many
--- OPEN BUY orders reserve a position slot and cash before they fill.
+-- name: GetPendingBuyExposure :many
+-- BUYs that have committed cash but not yet filled: OPEN BUY orders, and
+-- APPROVED BUY decisions that order/create has not turned into an order yet.
+-- Both reserve a position slot and cash.
 SELECT symbol,
-       COUNT(*)::INTEGER                                   AS order_count,
-       COALESCE(SUM(quantity * fill_price), 0)::DOUBLE PRECISION AS notional
-FROM paper_orders
-WHERE status = 'OPEN'
-  AND side = 'BUY'
+       COUNT(*)::INTEGER                         AS pending_count,
+       COALESCE(SUM(notional), 0)::DOUBLE PRECISION AS notional
+FROM (
+    SELECT po.symbol, po.quantity * po.fill_price AS notional
+    FROM paper_orders po
+    WHERE po.status = 'OPEN'
+      AND po.side = 'BUY'
+    UNION ALL
+    SELECT ct.symbol, rd.position_size AS notional
+    FROM risk_decisions rd
+    JOIN candidate_trades ct ON ct.id = rd.candidate_id
+    LEFT JOIN paper_orders po ON po.candidate_id = rd.candidate_id
+    WHERE rd.decision = 'APPROVE'
+      AND ct.side = 'BUY'
+      AND po.id IS NULL
+) pending
 GROUP BY symbol
 ORDER BY symbol;
 
 -- name: GetPaperCashLedger :one
--- Inputs to the virtual cash balance: start + realised - open lot cost - OPEN BUY notional.
+-- Inputs to the virtual cash balance: start + realised - open lot cost - pending BUY notional.
 SELECT
     (SELECT COALESCE(SUM(net_pnl), 0) FROM trade_outcomes)::DOUBLE PRECISION AS realised_pnl,
     (SELECT COALESCE(SUM(quantity * avg_entry_price), 0) FROM positions WHERE closed_at IS NULL)::DOUBLE PRECISION AS open_lot_cost,
-    (SELECT COALESCE(SUM(quantity * fill_price), 0) FROM paper_orders WHERE status = 'OPEN' AND side = 'BUY')::DOUBLE PRECISION AS open_buy_notional;
+    (
+        (SELECT COALESCE(SUM(quantity * fill_price), 0) FROM paper_orders WHERE status = 'OPEN' AND side = 'BUY')
+        + (SELECT COALESCE(SUM(rd.position_size), 0)
+           FROM risk_decisions rd
+           JOIN candidate_trades ct ON ct.id = rd.candidate_id
+           LEFT JOIN paper_orders po ON po.candidate_id = rd.candidate_id
+           WHERE rd.decision = 'APPROVE' AND ct.side = 'BUY' AND po.id IS NULL)
+    )::DOUBLE PRECISION AS pending_buy_notional;
 
--- name: GetOpenSellOrderBySymbol :one
-SELECT id, candidate_id, symbol, quantity, fill_price, created_at
-FROM paper_orders
-WHERE symbol = $1
-  AND side = 'SELL'
-  AND status = 'OPEN'
-ORDER BY created_at
-LIMIT 1;
+-- name: GetPendingSellSymbols :many
+-- Symbols with a SELL in flight: an OPEN SELL order, or an APPROVED SELL
+-- decision that order/create has not turned into an order yet.
+SELECT po.symbol
+FROM paper_orders po
+WHERE po.status = 'OPEN'
+  AND po.side = 'SELL'
+UNION
+SELECT ct.symbol
+FROM risk_decisions rd
+JOIN candidate_trades ct ON ct.id = rd.candidate_id
+LEFT JOIN paper_orders po ON po.candidate_id = rd.candidate_id
+WHERE rd.decision = 'APPROVE'
+  AND ct.side = 'SELL'
+  AND po.id IS NULL;
 
 -- name: GetRiskDecisionByCandidate :one
 SELECT id, candidate_id, risk_context_id, decision, position_size, reasons, created_at
 FROM risk_decisions
 WHERE candidate_id = $1;
-
--- name: GetCandidatesWithoutDecision :many
--- Candidates whose evaluation failed or never ran, still fresh enough to act on.
-SELECT ct.id
-FROM candidate_trades ct
-LEFT JOIN risk_decisions rd ON rd.candidate_id = ct.id
-WHERE rd.id IS NULL
-  AND ct.created_at >= $1
-ORDER BY ct.created_at, ct.id;

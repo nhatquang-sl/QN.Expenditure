@@ -9,9 +9,40 @@ func NewHardRiskGate() *HardRiskGate {
 	return &HardRiskGate{}
 }
 
-// Evaluate checks all six hard risk rules and returns a RiskDecision.
-// Rules are evaluated independently; all violated rules are reported.
+// Evaluate returns the RiskDecision for ctx. Rules are evaluated independently;
+// all violated rules are reported.
+//
+// BUY opens a long and must pass all six entry rules. SELL closes every open
+// long on the symbol (spot only, no shorts): it is rejected only when there is
+// nothing to sell or a SELL is already pending. Exits reduce risk, so the entry
+// limits never block them.
 func (g *HardRiskGate) Evaluate(ctx RiskContext) RiskDecision {
+	if ctx.Candidate.Side == "SELL" {
+		return evaluateSell(ctx)
+	}
+	return evaluateBuy(ctx)
+}
+
+func evaluateSell(ctx RiskContext) RiskDecision {
+	var reasons []string
+	openQuantity := ctx.Portfolio.SymbolOpenQuantity[ctx.Candidate.Symbol]
+	if openQuantity <= 0 {
+		reasons = append(reasons, ReasonNoPositionToSell)
+	}
+	if ctx.Portfolio.PendingSellSymbols[ctx.Candidate.Symbol] {
+		reasons = append(reasons, ReasonSellAlreadyPending)
+	}
+	if len(reasons) > 0 {
+		return RiskDecision{Decision: DecisionReject, Reasons: reasons}
+	}
+	return RiskDecision{
+		Decision:     DecisionApprove,
+		PositionSize: openQuantity * ctx.Candidate.EntryPrice,
+		Reasons:      []string{},
+	}
+}
+
+func evaluateBuy(ctx RiskContext) RiskDecision {
 	var reasons []string
 
 	if ctx.TradingHistory.DailyPnL <= -ctx.Limits.MaxDailyLossUsdt {
@@ -30,7 +61,7 @@ func (g *HardRiskGate) Evaluate(ctx RiskContext) RiskDecision {
 	if ctx.TradingHistory.ConsecutiveLosses >= ctx.Limits.MaxConsecutiveLosses {
 		reasons = append(reasons, ReasonConsecutiveLossesExceeded)
 	}
-	if ctx.Portfolio.AvailableCash < ctx.Limits.MinOrderSizeUsdt {
+	if ctx.Portfolio.AvailableCash < ctx.Limits.OrderSizeUsdt {
 		reasons = append(reasons, ReasonInsufficientBalance)
 	}
 

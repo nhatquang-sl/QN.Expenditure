@@ -151,6 +151,21 @@ func TestHandle_OpenOrder_ReturnsErrOrderNotClosable(t *testing.T) {
 	assert.Equal(t, 0, testutil.CountRows(t, db, "trade_outcomes"))
 }
 
+// SELL orders are exits: their fill closes lots, so there is nothing to close.
+func TestHandle_FilledSellOrder_ReturnsErrOrderNotClosable(t *testing.T) {
+	db := testutil.Postgres(t)
+	candidateId := testutil.SeedCandidate(t, db, testutil.CandidateSeed{Side: "SELL"})
+	decisionId := testutil.SeedDecision(t, db, candidateId, "APPROVE", 200)
+	orderId := testutil.SeedOrder(t, db, testutil.OrderSeed{
+		CandidateId: candidateId, RiskDecisionId: decisionId, Side: "SELL", Quantity: 2, FillPrice: 100, Status: "FILLED",
+	})
+
+	_, err := newHandler(db, 110).Handle(context.Background(), orderclose.Command{PaperOrderId: orderId})
+
+	assert.True(t, errors.Is(err, orderclose.ErrOrderNotClosable), "got %v", err)
+	assert.Equal(t, 0, testutil.CountRows(t, db, "trade_outcomes"))
+}
+
 // Bug 2: closing one order used to zero every position on the symbol.
 func TestHandle_TwoLotsOnSymbol_ClosingOneLeavesTheOtherOpen(t *testing.T) {
 	db := testutil.Postgres(t)

@@ -2,40 +2,57 @@ package riskevaluate
 
 import "trading_bot/internal/database/generated"
 
-// snapshotInput holds the portfolio state derived from account balances and positions.
+// snapshotInput holds the paper portfolio state the gate evaluates against.
 type snapshotInput struct {
-	CandidateId   string
-	Equity        float64
-	AvailableCash float64
-	TotalExposure float64
-	UnrealizedPnl float64
-	OpenPositions int
+	CandidateId    string
+	Equity         float64
+	AvailableCash  float64
+	TotalExposure  float64
+	UnrealizedPnl  float64
+	OpenPositions  int
+	SymbolExposure map[string]float64
+	// SymbolOpenQuantity is Σ open lot quantity per symbol.
+	SymbolOpenQuantity map[string]float64
+	// PendingSellSymbols is set by the caller from GetPendingSellSymbols.
+	PendingSellSymbols map[string]bool
 }
 
-// computeSnapshotInput derives portfolio state from raw DB rows. Pure function — no I/O.
-// CandidateId is left empty; the caller sets it before passing to buildRiskContext.
-func computeSnapshotInput(balances []generated.AccountBalance, positions []generated.Position) snapshotInput {
-	var availableCash float64
-	for _, b := range balances {
-		if b.Asset == "USDT" {
-			availableCash = b.Available
-			break
-		}
+// computeSnapshotInput derives the paper portfolio from the journal. Pure function — no I/O.
+//
+//   - AvailableCash = starting cash + realised PnL − open lot cost − pending BUY notional
+//   - TotalExposure = Σ open lot quantity × current price + Σ pending BUY notional
+//   - Equity        = starting cash + realised PnL + unrealised PnL
+//   - OpenPositions = open lots + pending BUYs
+//
+// CandidateId is left empty; the caller sets it.
+func computeSnapshotInput(
+	startingCash float64,
+	ledger generated.GetPaperCashLedgerRow,
+	lots []generated.Position,
+	pendingBuys []generated.GetPendingBuyExposureRow,
+) snapshotInput {
+	snap := snapshotInput{
+		AvailableCash:      startingCash + ledger.RealisedPnl - ledger.OpenLotCost - ledger.PendingBuyNotional,
+		SymbolExposure:     make(map[string]float64),
+		SymbolOpenQuantity: make(map[string]float64),
 	}
 
-	var totalExposure, unrealizedPnl float64
-	for _, p := range positions {
-		totalExposure += p.CurrentPrice * p.Quantity
-		unrealizedPnl += p.UnrealizedPnl
+	for _, p := range lots {
+		value := p.CurrentPrice * p.Quantity
+		snap.SymbolExposure[p.Symbol] += value
+		snap.SymbolOpenQuantity[p.Symbol] += p.Quantity
+		snap.TotalExposure += value
+		snap.UnrealizedPnl += p.UnrealizedPnl
+		snap.OpenPositions++
+	}
+	for _, o := range pendingBuys {
+		snap.SymbolExposure[o.Symbol] += o.Notional
+		snap.TotalExposure += o.Notional
+		snap.OpenPositions += int(o.PendingCount)
 	}
 
-	return snapshotInput{
-		Equity:        availableCash + totalExposure,
-		AvailableCash: availableCash,
-		TotalExposure: totalExposure,
-		UnrealizedPnl: unrealizedPnl,
-		OpenPositions: len(positions),
-	}
+	snap.Equity = startingCash + ledger.RealisedPnl + snap.UnrealizedPnl
+	return snap
 }
 
 // countConsecutiveLosses counts trailing losses from the newest outcome backward.

@@ -4,12 +4,6 @@ FROM paper_orders
 WHERE status = 'OPEN'
 ORDER BY created_at ASC;
 
--- name: UpdatePaperOrderStatus :exec
-UPDATE paper_orders
-SET status     = $2,
-    updated_at = $3
-WHERE id = $1;
-
 -- name: InsertPaperFill :exec
 INSERT INTO paper_fills (id, candidate_id, paper_order_id, quantity, price, executed_at)
 VALUES ($1, $2, $3, $4, $5, $6)

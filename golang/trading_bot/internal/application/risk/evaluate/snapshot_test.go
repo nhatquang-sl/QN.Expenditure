@@ -2,120 +2,48 @@ package riskevaluate
 
 import (
 	"testing"
-	"time"
+
+	"github.com/stretchr/testify/assert"
 
 	"trading_bot/internal/database/generated"
 )
 
-func TestComputeSnapshotInput_ExposureAndEquity(t *testing.T) {
-	balances := []generated.AccountBalance{
-		{Id: "1", Asset: "USDT", Total: 5000, Available: 5000, Locked: 0, UpdatedAt: time.Now()},
-		{Id: "2", Asset: "BTC", Total: 0.5, Available: 0.5, Locked: 0, UpdatedAt: time.Now()},
+func TestComputeSnapshotInput_LotsOpenBuysAndLedger(t *testing.T) {
+	ledger := generated.GetPaperCashLedgerRow{RealisedPnl: 120, OpenLotCost: 3000, PendingBuyNotional: 500}
+	lots := []generated.Position{
+		{Symbol: "BTCUSDT", Quantity: 0.02, CurrentPrice: 55000, UnrealizedPnl: 100}, // cost 1000, value 1100
+		{Symbol: "BTCUSDT", Quantity: 0.02, CurrentPrice: 55000, UnrealizedPnl: 100},
+		{Symbol: "ETHUSDT", Quantity: 0.5, CurrentPrice: 1800, UnrealizedPnl: -100}, // cost 1000, value 900
 	}
-	positions := []generated.Position{
-		{
-			Id: "p1", CandidateId: "c1", Symbol: "BTCUSDT", Asset: "BTC",
-			Quantity: 0.5, AvgEntryPrice: 40000, CurrentPrice: 45000,
-			UnrealizedPnl: 2500,
-			CreatedAt:     time.Now(), UpdatedAt: time.Now(),
-		},
-	}
+	pendingBuys := []generated.GetPendingBuyExposureRow{{Symbol: "BTCUSDT", PendingCount: 1, Notional: 500}}
 
-	snap := computeSnapshotInput(balances, positions)
+	snap := computeSnapshotInput(10_000, ledger, lots, pendingBuys)
 
-	// TotalExposure = 0.5 × 45000 = 22500
-	if snap.TotalExposure != 22500 {
-		t.Errorf("TotalExposure: got %.2f, want 22500", snap.TotalExposure)
-	}
-	// Equity = AvailableCash + TotalExposure = 5000 + 22500 = 27500
-	if snap.Equity != 27500 {
-		t.Errorf("Equity: got %.2f, want 27500", snap.Equity)
-	}
-	if snap.AvailableCash != 5000 {
-		t.Errorf("AvailableCash: got %.2f, want 5000", snap.AvailableCash)
-	}
-	if snap.UnrealizedPnl != 2500 {
-		t.Errorf("UnrealizedPnl: got %.2f, want 2500", snap.UnrealizedPnl)
-	}
-	if snap.OpenPositions != 1 {
-		t.Errorf("OpenPositions: got %d, want 1", snap.OpenPositions)
-	}
+	assert.InDelta(t, 6620.0, snap.AvailableCash, 1e-9, "10000 + 120 - 3000 - 500")
+	assert.InDelta(t, 3600.0, snap.TotalExposure, 1e-9, "1100 + 1100 + 900 + 500")
+	assert.InDelta(t, 100.0, snap.UnrealizedPnl, 1e-9)
+	assert.InDelta(t, 10_220.0, snap.Equity, 1e-9, "10000 + 120 realised + 100 unrealised")
+	assert.Equal(t, 4, snap.OpenPositions, "3 lots + 1 OPEN BUY")
+	assert.InDelta(t, 2700.0, snap.SymbolExposure["BTCUSDT"], 1e-9, "two lots + OPEN BUY")
+	assert.InDelta(t, 900.0, snap.SymbolExposure["ETHUSDT"], 1e-9)
 }
 
-func TestComputeSnapshotInput_MultiplePositions(t *testing.T) {
-	balances := []generated.AccountBalance{
-		{Id: "1", Asset: "USDT", Total: 1000, Available: 1000, Locked: 0, UpdatedAt: time.Now()},
-	}
-	positions := []generated.Position{
-		{
-			Id: "p1", CandidateId: "c1", Symbol: "BTCUSDT", Asset: "BTC",
-			Quantity: 0.1, CurrentPrice: 50000, UnrealizedPnl: 500,
-			CreatedAt: time.Now(), UpdatedAt: time.Now(),
-		},
-		{
-			Id: "p2", CandidateId: "c2", Symbol: "ETHUSDT", Asset: "ETH",
-			Quantity: 2.0, CurrentPrice: 3000, UnrealizedPnl: -200,
-			CreatedAt: time.Now(), UpdatedAt: time.Now(),
-		},
-	}
+func TestComputeSnapshotInput_EmptyPortfolio_IsAllStartingCash(t *testing.T) {
+	snap := computeSnapshotInput(10_000, generated.GetPaperCashLedgerRow{}, nil, nil)
 
-	snap := computeSnapshotInput(balances, positions)
-
-	// TotalExposure = (0.1 × 50000) + (2.0 × 3000) = 5000 + 6000 = 11000
-	if snap.TotalExposure != 11000 {
-		t.Errorf("TotalExposure: got %.2f, want 11000", snap.TotalExposure)
-	}
-	// Equity = 1000 + 11000 = 12000
-	if snap.Equity != 12000 {
-		t.Errorf("Equity: got %.2f, want 12000", snap.Equity)
-	}
-	// UnrealizedPnl = 500 + (-200) = 300
-	if snap.UnrealizedPnl != 300 {
-		t.Errorf("UnrealizedPnl: got %.2f, want 300", snap.UnrealizedPnl)
-	}
-	if snap.OpenPositions != 2 {
-		t.Errorf("OpenPositions: got %d, want 2", snap.OpenPositions)
-	}
+	assert.Equal(t, 10_000.0, snap.AvailableCash)
+	assert.Equal(t, 10_000.0, snap.Equity)
+	assert.Zero(t, snap.TotalExposure)
+	assert.Zero(t, snap.OpenPositions)
+	assert.Empty(t, snap.SymbolExposure)
 }
 
-func TestComputeSnapshotInput_EmptyPortfolio(t *testing.T) {
-	snap := computeSnapshotInput(nil, nil)
+// Equity is cash plus what the cash bought plus its gain: the ledger must balance.
+func TestComputeSnapshotInput_EquityEqualsCashPlusCommittedPlusUnrealised(t *testing.T) {
+	ledger := generated.GetPaperCashLedgerRow{RealisedPnl: -40, OpenLotCost: 2000, PendingBuyNotional: 500}
+	lots := []generated.Position{{Symbol: "BTCUSDT", Quantity: 20, CurrentPrice: 105, UnrealizedPnl: 100}}
 
-	if snap.Equity != 0 {
-		t.Errorf("Equity: got %.2f, want 0", snap.Equity)
-	}
-	if snap.AvailableCash != 0 {
-		t.Errorf("AvailableCash: got %.2f, want 0", snap.AvailableCash)
-	}
-	if snap.TotalExposure != 0 {
-		t.Errorf("TotalExposure: got %.2f, want 0", snap.TotalExposure)
-	}
-	if snap.OpenPositions != 0 {
-		t.Errorf("OpenPositions: got %d, want 0", snap.OpenPositions)
-	}
-}
+	snap := computeSnapshotInput(10_000, ledger, lots, nil)
 
-func TestComputeSnapshotInput_NoUSDTBalance(t *testing.T) {
-	balances := []generated.AccountBalance{
-		{Id: "1", Asset: "BTC", Total: 1.0, Available: 1.0, Locked: 0, UpdatedAt: time.Now()},
-	}
-	positions := []generated.Position{
-		{
-			Id: "p1", CandidateId: "c1", Symbol: "BTCUSDT", Asset: "BTC",
-			Quantity: 1.0, CurrentPrice: 60000, UnrealizedPnl: 0,
-			CreatedAt: time.Now(), UpdatedAt: time.Now(),
-		},
-	}
-
-	snap := computeSnapshotInput(balances, positions)
-
-	if snap.AvailableCash != 0 {
-		t.Errorf("AvailableCash: got %.2f, want 0", snap.AvailableCash)
-	}
-	if snap.TotalExposure != 60000 {
-		t.Errorf("TotalExposure: got %.2f, want 60000", snap.TotalExposure)
-	}
-	if snap.Equity != 60000 {
-		t.Errorf("Equity: got %.2f, want 60000", snap.Equity)
-	}
+	assert.InDelta(t, snap.AvailableCash+ledger.OpenLotCost+ledger.PendingBuyNotional+snap.UnrealizedPnl, snap.Equity, 1e-9)
 }

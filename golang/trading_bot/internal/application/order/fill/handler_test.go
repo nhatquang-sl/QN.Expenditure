@@ -120,3 +120,118 @@ func lotQuantity(t *testing.T, db *sql.DB, orderId string) float64 {
 	require.NoError(t, db.QueryRow(`SELECT quantity FROM positions WHERE paper_order_id = $1`, orderId).Scan(&qty))
 	return qty
 }
+
+func TestHandle_RunTwice_FillsOnce(t *testing.T) {
+	db := testutil.Postgres(t)
+	orderId := seedOpenOrder(t, db, "BUY", 100, 2)
+	crossed := candle(orderCreatedAt.Add(15*time.Minute), 95, 105)
+
+	runFill(t, db, crossed)
+	runFill(t, db, crossed)
+
+	assert.Equal(t, "FILLED", orderStatus(t, db, orderId))
+	assert.Equal(t, 1, testutil.CountRows(t, db, "paper_fills"))
+	assert.Equal(t, 1, testutil.CountRows(t, db, "positions"))
+}
+
+// Bug 5: the order was marked FILLED before the fill and position were written,
+// so a failure in between stranded a FILLED order with no fill and no lot.
+func TestHandle_PositionInsertFails_OrderStaysOpenWithNoFill(t *testing.T) {
+	db := testutil.Postgres(t)
+	orderId := seedOpenOrder(t, db, "BUY", 100, 2)
+	failPositionInserts(t, db)
+
+	runFill(t, db, candle(orderCreatedAt.Add(15*time.Minute), 95, 105))
+
+	assert.Equal(t, "OPEN", orderStatus(t, db, orderId), "the claim rolls back with the failed insert")
+	assert.Equal(t, 0, testutil.CountRows(t, db, "paper_fills"))
+}
+
+func TestHandle_ManyOrdersOnSymbol_FetchesCandlesOnce(t *testing.T) {
+	db := testutil.Postgres(t)
+	for range 3 {
+		seedOpenOrder(t, db, "BUY", 100, 1)
+	}
+	src := &countingCandles{inner: testutil.StaticCandles{Candles: []marketdata.Candle{
+		candle(orderCreatedAt.Add(15*time.Minute), 95, 105),
+	}}}
+
+	h := orderfill.NewHandler(db, src, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	_, err := h.Handle(context.Background(), orderfill.Command{})
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, src.calls)
+	assert.Equal(t, 3, testutil.CountRows(t, db, "paper_fills"))
+}
+
+type countingCandles struct {
+	inner testutil.StaticCandles
+	calls int
+}
+
+func (c *countingCandles) GetClosedCandles(ctx context.Context, symbol, timeframe string, limit int) ([]marketdata.Candle, error) {
+	c.calls++
+	return c.inner.GetClosedCandles(ctx, symbol, timeframe, limit)
+}
+
+// failPositionInserts installs a trigger that makes every positions INSERT fail
+// until the test ends.
+func failPositionInserts(t *testing.T, db *sql.DB) {
+	t.Helper()
+	_, err := db.Exec(`
+		CREATE FUNCTION fail_position_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'simulated failure'; END $$;
+		CREATE TRIGGER fail_position_insert BEFORE INSERT ON positions
+		FOR EACH ROW EXECUTE FUNCTION fail_position_insert();`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := db.Exec(`DROP TRIGGER fail_position_insert ON positions; DROP FUNCTION fail_position_insert();`)
+		require.NoError(t, err)
+	})
+}
+
+func TestHandle_SellFilled_ClosesEveryLotWithOneOutcomeEach(t *testing.T) {
+	db := testutil.Postgres(t)
+	lotA := testutil.SeedFilledBuy(t, db, "BTCUSDT", 2, 100)
+	lotB := testutil.SeedFilledBuy(t, db, "BTCUSDT", 3, 90)
+	other := testutil.SeedFilledBuy(t, db, "ETHUSDT", 1, 50)
+	sellId := seedOpenOrder(t, db, "SELL", 110, 5)
+
+	runFill(t, db, candle(orderCreatedAt.Add(15*time.Minute), 105, 112)) // High 112 ≥ 110
+
+	assert.Equal(t, "FILLED", orderStatus(t, db, sellId))
+	assert.Equal(t, "CLOSED", orderStatus(t, db, lotA.OrderId))
+	assert.Equal(t, "CLOSED", orderStatus(t, db, lotB.OrderId))
+	assert.Equal(t, "FILLED", orderStatus(t, db, other.OrderId), "other symbol untouched")
+
+	rows, err := db.Query(`
+		SELECT candidate_id, paper_fill_id, entry_price, exit_price, quantity, net_pnl, close_reason, exit_paper_order_id
+		FROM trade_outcomes ORDER BY entry_price DESC`)
+	require.NoError(t, err)
+	defer rows.Close()
+	type outcome struct {
+		candidateId, fillId, reason, exitOrderId string
+		entry, exit, qty, net                    float64
+	}
+	var got []outcome
+	for rows.Next() {
+		var o outcome
+		require.NoError(t, rows.Scan(&o.candidateId, &o.fillId, &o.entry, &o.exit, &o.qty, &o.net, &o.reason, &o.exitOrderId))
+		got = append(got, o)
+	}
+	require.Len(t, got, 2)
+	assert.Equal(t, outcome{lotA.CandidateId, lotA.FillId, "SELL_SIGNAL", sellId, 100, 110, 2, 20}, got[0])
+	assert.Equal(t, outcome{lotB.CandidateId, lotB.FillId, "SELL_SIGNAL", sellId, 90, 110, 3, 60}, got[1])
+
+	assert.Equal(t, 3, testutil.CountRows(t, db, "positions"), "a SELL fill opens no lot")
+	assert.True(t, lotClosed(t, db, lotA.OrderId))
+	assert.True(t, lotClosed(t, db, lotB.OrderId))
+	assert.False(t, lotClosed(t, db, other.OrderId))
+}
+
+func lotClosed(t *testing.T, db *sql.DB, orderId string) bool {
+	t.Helper()
+	var closedAt sql.NullTime
+	require.NoError(t, db.QueryRow(`SELECT closed_at FROM positions WHERE paper_order_id = $1`, orderId).Scan(&closedAt))
+	return closedAt.Valid
+}

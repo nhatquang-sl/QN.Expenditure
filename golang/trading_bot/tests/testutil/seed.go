@@ -17,10 +17,11 @@ import (
 
 // CandidateSeed describes a candidate_trades row. Zero values get sensible defaults.
 type CandidateSeed struct {
-	Symbol     string  // default BTCUSDT
-	Timeframe  string  // default 1hour
-	Side       string  // default BUY
-	EntryPrice float64 // default 100
+	Symbol     string    // default BTCUSDT
+	Timeframe  string    // default 1hour
+	Side       string    // default BUY
+	EntryPrice float64   // default 100
+	CreatedAt  time.Time // default now
 }
 
 func SeedCandidate(t *testing.T, db *sql.DB, s CandidateSeed) string {
@@ -37,6 +38,9 @@ func SeedCandidate(t *testing.T, db *sql.DB, s CandidateSeed) string {
 	if s.EntryPrice == 0 {
 		s.EntryPrice = 100
 	}
+	if s.CreatedAt.IsZero() {
+		s.CreatedAt = time.Now().UTC()
+	}
 	id := newId()
 	_, err := generated.New(db).InsertCandidateTrade(context.Background(), generated.InsertCandidateTradeParams{
 		Id:              id,
@@ -49,7 +53,7 @@ func SeedCandidate(t *testing.T, db *sql.DB, s CandidateSeed) string {
 		Reasons:         []string{"RSI_BULLISH_DIVERGENCE"},
 		Score:           65,
 		IdempotencyKey:  id, // unique per seed
-		CreatedAt:       time.Now().UTC(),
+		CreatedAt:       s.CreatedAt,
 	})
 	must(t, err, "seeding candidate")
 	return id
@@ -145,6 +149,18 @@ func SeedBalance(t *testing.T, db *sql.DB, asset string, available float64) {
 	}), "seeding balance")
 }
 
+// SeedOpenBuy inserts an OPEN BUY order (with its candidate and decision) for
+// quantity × price notional, and returns the order Id.
+func SeedOpenBuy(t *testing.T, db *sql.DB, symbol string, quantity, price float64) string {
+	t.Helper()
+	candidateId := SeedCandidate(t, db, CandidateSeed{Symbol: symbol, Side: "BUY", EntryPrice: price})
+	decisionId := SeedDecision(t, db, candidateId, "APPROVE", quantity*price)
+	return SeedOrder(t, db, OrderSeed{
+		CandidateId: candidateId, RiskDecisionId: decisionId, Symbol: symbol, Side: "BUY",
+		Quantity: quantity, FillPrice: price,
+	})
+}
+
 // FilledOrderSeed is the full chain a FILLED BUY order has: candidate, decision, order, fill, position.
 type FilledOrderSeed struct {
 	CandidateId string
@@ -163,6 +179,23 @@ func SeedFilledBuy(t *testing.T, db *sql.DB, symbol string, quantity, price floa
 	fillId := SeedFill(t, db, candidateId, orderId, quantity, price)
 	SeedPosition(t, db, candidateId, orderId, symbol, quantity, price)
 	return FilledOrderSeed{CandidateId: candidateId, OrderId: orderId, FillId: fillId}
+}
+
+// SeedOutcome closes the lot of a filled BUY (order → CLOSED, lot closed) and
+// records a manual trade outcome with the given net PnL at closedAt.
+func SeedOutcome(t *testing.T, db *sql.DB, seed FilledOrderSeed, netPnl float64, closedAt time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	q := generated.New(db)
+	_, err := q.ClaimFilledOrder(ctx, generated.ClaimFilledOrderParams{Id: seed.OrderId, UpdatedAt: closedAt})
+	must(t, err, "seeding outcome: closing order")
+	must(t, q.ClosePositionByOrderId(ctx, generated.ClosePositionByOrderIdParams{
+		PaperOrderId: seed.OrderId, ClosedAt: closedAt,
+	}), "seeding outcome: closing lot")
+	must(t, q.InsertTradeOutcome(ctx, generated.InsertTradeOutcomeParams{
+		Id: newId(), CandidateId: seed.CandidateId, PaperFillId: seed.FillId,
+		GrossPnl: netPnl, NetPnl: netPnl, ClosedAt: closedAt, CloseReason: "MANUAL",
+	}), "seeding outcome")
 }
 
 func must(t *testing.T, err error, what string) {

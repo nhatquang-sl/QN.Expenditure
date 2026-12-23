@@ -32,8 +32,15 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) { ...
 | Feature | Operation | Package | Key dependencies |
 |---|---|---|---|
 | `candidatetrade` | `find` | `application/candidatetrade/find` | `CandleSource` (`kucoin.Service`), `indicator.Engine`, `strategy.Strategy`, `TradeInserter` (`generated.Queries`) |
-| `candidatetrade` | `process` | `application/candidatetrade/process` | `risk.RiskContextService`, `risk.HardRiskGate`, `papertrading.PaperTradingEngine`, `generated.Queries` |
+| `risk` | `evaluate` | `application/risk/evaluate` | `*sql.DB`, `HardRiskGate`, `RiskLimits`, paper starting cash |
+| `risk` | `sweep` | `application/risk/sweep` | `Queries` (`generated.Queries`), `risk/evaluate` handler |
+| `order` | `create` | `application/order/create` | `*sql.DB` |
+| `order` | `fill` | `application/order/fill` | `*sql.DB`, `CandleSource` (`kucoin.Service`) |
+| `order` | `close` | `application/order/close` | `*sql.DB`, `CandleSource` (`kucoin.Service`) |
+| `position` | `mark` | `application/position/mark` | `Queries` (`generated.Queries`), `CandleSource` (`kucoin.Service`) |
 | `portfolio` | `sync` | `application/portfolio/sync` | `kucoin.Service`, `generated.Queries` |
+
+Handlers that write more than one row take `*sql.DB` and run their writes in one transaction via `generated.New(db).WithTx(tx)`. Every `CandleSource` is a one-method interface declared in the handler's own package, so tests pass a fake instead of KuCoin.
 
 ### KuCoin service
 
@@ -46,16 +53,20 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) { ...
 
 Domain types defined in `kucoin` package: `Config`, `Balance`, `OpenOrder`, `Candle` (via `marketdata`).
 
-### Non-handler domain packages
+### Paper trading model
 
-Components used as *dependencies of handlers* (not invoked directly from `runPipeline`) live as plain packages under `internal/`. This mirrors `internal/indicator/` and `internal/strategy/`:
+The risk gate evaluates the **paper** portfolio, never real exchange balances (`portfolio/sync` journals those for observability only):
 
-| Package | File | Role |
-|---|---|---|
-| `risk` | `internal/risk/gate.go` | `HardRiskGate` — pure function; no DB, no network |
-| `risk` | `internal/risk/context.go` | `RiskContextService` — assembles `RiskContext`, persists via `generated.Queries` directly |
+- **Lots.** Each filled BUY order opens one `positions` row (`paper_order_id` UNIQUE). A lot is open while `closed_at IS NULL`; closing keeps its quantity.
+- **Order status.** BUY `OPEN → FILLED → CLOSED`; SELL `OPEN → FILLED`. Transitions are conditional claims (`ClaimOpenOrder`, `ClaimFilledOrder`, `:execrows`), so only one caller wins.
+- **SELL closes longs** (spot only, no shorts). Its quantity is every open lot on the symbol; its fill closes every lot with one `trade_outcome` each (`close_reason = 'SELL_SIGNAL'`).
+- **Pending BUYs** (OPEN BUY orders, and APPROVED BUY decisions not yet ordered) count as open positions, exposure and committed cash.
+- **Cash** = `PaperStartingCashUsdt` + realised PnL − open lot cost − pending BUY notional (`GetPaperCashLedger`).
+- **`risk/evaluate`** is idempotent (returns an existing decision) and serialised by `pg_advisory_xact_lock`, so the concurrent symbol×timeframe goroutines cannot all take the last free slot.
 
-There is no `JournalRepository` and no `PaperTradingEngine`. Paper trade execution (`executePaperTrade`) is a private method on `process.handler` — it is only ever called from one place and belongs there. All DB writes go directly through `generated.Queries`.
+### Tests
+
+Handler tests run against real Postgres via testcontainers: call `testutil.Postgres(t)` (`tests/testutil/postgres.go`), which starts one container per test binary, migrates it and truncates every table. Without Docker these tests skip, or fail when `CI` is set. Seed rows with the `testutil.Seed*` helpers. `tests/integration` runs the whole lifecycle end to end.
 
 ## Domain Model
 
@@ -193,37 +204,32 @@ end note
 
 ### risk/evaluate Handler — DB Table Access
 
+All reads and writes after the existing-decision check run in one transaction, after `LockRiskEvaluation`.
+
 ```plantuml
 @startuml risk_evaluate_db
 
 skinparam packageStyle rectangle
 skinparam defaultFontSize 12
 
-package "candidate_trades.sql" {
-  database candidate_trades
-}
-
-package "portfolio.sql" {
-  database account_balances
-  database positions
-  database portfolio_snapshots
-}
-
-package "journal.sql" {
-  database risk_contexts
-  database risk_decisions
-  database trade_outcomes
-}
+database candidate_trades
+database positions
+database paper_orders
+database portfolio_snapshots
+database risk_contexts
+database risk_decisions
+database trade_outcomes
 
 component "risk/evaluate\nhandler" as handler
 
-handler --> candidate_trades   : READ GetCandidateTrade
-handler --> account_balances   : READ GetAccountBalances
-handler --> positions          : READ GetOpenPositions\n(×2: snapshot + symbol exposure)
+handler --> risk_decisions      : READ GetRiskDecisionByCandidate\n(idempotency, before and after the lock)
+handler --> candidate_trades    : READ GetCandidateTrade
+handler --> positions           : READ GetOpenPositions (open lots)
+handler --> paper_orders        : READ GetPendingBuyExposure\nGetPendingSellSymbols
+handler --> trade_outcomes      : READ GetPaperCashLedger\nGetDailyPnL, GetRecentTradeOutcomes
 handler --> portfolio_snapshots : WRITE InsertPortfolioSnapshot
-handler --> trade_outcomes     : READ GetDailyPnL\nGetRecentTradeOutcomes
-handler --> risk_contexts      : WRITE InsertRiskContext
-handler --> risk_decisions     : WRITE InsertRiskDecision
+handler --> risk_contexts       : WRITE InsertRiskContext
+handler --> risk_decisions      : WRITE InsertRiskDecision
 
 @enduml
 ```

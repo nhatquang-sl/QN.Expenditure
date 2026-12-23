@@ -1,5 +1,7 @@
 package riskevaluate
 
+import "fmt"
+
 // RiskLimits holds all configurable risk thresholds.
 type RiskLimits struct {
 	MaxDailyLossUsdt         float64
@@ -8,6 +10,17 @@ type RiskLimits struct {
 	MaxOpenPositions         int
 	MaxConsecutiveLosses     int
 	MinOrderSizeUsdt         float64
+	// OrderSizeUsdt is the fixed notional of every BUY order.
+	OrderSizeUsdt float64
+}
+
+// Validate reports limits that cannot produce a sensible decision.
+func (l RiskLimits) Validate() error {
+	if l.OrderSizeUsdt < l.MinOrderSizeUsdt {
+		return fmt.Errorf("RiskLimits.OrderSizeUsdt (%v) must be at least MinOrderSizeUsdt (%v)",
+			l.OrderSizeUsdt, l.MinOrderSizeUsdt)
+	}
+	return nil
 }
 
 // DefaultLimits returns the default risk thresholds.
@@ -19,6 +32,7 @@ func DefaultLimits() RiskLimits {
 		MaxOpenPositions:         5,
 		MaxConsecutiveLosses:     3,
 		MinOrderSizeUsdt:         10,
+		OrderSizeUsdt:            500,
 	}
 }
 
@@ -31,12 +45,17 @@ type CandidateInfo struct {
 	EstimatedExposure float64 // proposed position size in USDT
 }
 
-// PortfolioInfo holds the portfolio state at evaluation time.
+// PortfolioInfo holds the paper portfolio state at evaluation time. Pending
+// BUYs (OPEN BUY orders, and APPROVED BUY decisions with no order yet) count as
+// positions and exposure: they reserve a slot and cash before they fill.
 type PortfolioInfo struct {
-	TotalExposure  float64
-	AvailableCash  float64
-	OpenPositions  int
-	SymbolExposure map[string]float64 // current USDT exposure per symbol
+	TotalExposure  float64            // Σ open lots at market + Σ pending BUY notional
+	AvailableCash  float64            // paper cash ledger, net of open lots and pending BUYs
+	OpenPositions  int                // open lots + pending BUYs
+	SymbolExposure map[string]float64 // TotalExposure per symbol
+
+	SymbolOpenQuantity map[string]float64 // Σ open lot quantity per symbol: what a SELL would close
+	PendingSellSymbols map[string]bool    // symbols with an OPEN SELL order or an APPROVED SELL not yet ordered
 }
 
 // TradingHistoryInfo holds recent trade performance statistics.
@@ -60,5 +79,5 @@ type RiskContext struct {
 type RiskDecision struct {
 	Decision     string   // DecisionApprove, DecisionReject, or DecisionReduce
 	Reasons      []string // populated when Decision == DecisionReject
-	PositionSize float64  // proposed size in USDT (pass-through from Candidate.EstimatedExposure)
+	PositionSize float64  // USDT: Candidate.EstimatedExposure for BUY; open quantity × entry price for SELL
 }

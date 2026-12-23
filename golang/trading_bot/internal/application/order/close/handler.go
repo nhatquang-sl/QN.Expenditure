@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"trading_bot/internal/database/generated"
@@ -29,8 +28,8 @@ type Result struct {
 var (
 	// ErrOrderNotFound means no paper order has the given Id (HTTP 404).
 	ErrOrderNotFound = errors.New("paper order not found")
-	// ErrOrderNotClosable means the order exists but is not FILLED: it is still
-	// OPEN, or already CLOSED (HTTP 409).
+	// ErrOrderNotClosable means the order exists but is not a FILLED BUY: it is
+	// still OPEN, already CLOSED, or a SELL (HTTP 409).
 	ErrOrderNotClosable = errors.New("paper order is not closable")
 )
 
@@ -67,6 +66,9 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("order/close: fetching paper order %s: %w", cmd.PaperOrderId, err)
 	}
+	if order.Side != "BUY" {
+		return Result{}, fmt.Errorf("order/close: %s is a %s order, only BUY lots close: %w", order.Id, order.Side, ErrOrderNotClosable)
+	}
 	if order.Status != "FILLED" {
 		return Result{}, fmt.Errorf("order/close: %s is %s: %w", order.Id, order.Status, ErrOrderNotClosable)
 	}
@@ -91,8 +93,8 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
 	// 4. Compute PnL.
 	entryPrice := fill.Price
 	quantity := fill.Quantity
-	grossPnL := computeGrossPnL(order.Side, entryPrice, exitPrice, quantity)
-	netPnL := grossPnL // fees = 0 in Week 3–4
+	grossPnL := (exitPrice - entryPrice) * quantity // long only
+	netPnL := grossPnL                              // fees = 0 in Week 3–4
 
 	// 5. Claim, journal and close atomically.
 	now := time.Now().UTC()
@@ -165,18 +167,6 @@ func (h *handler) closeInTx(
 		return fmt.Errorf("order/close: committing: %w", err)
 	}
 	return nil
-}
-
-// computeGrossPnL calculates directional PnL.
-// BUY: profit when ExitPrice > EntryPrice.
-// SELL: profit when ExitPrice < EntryPrice.
-func computeGrossPnL(side string, entryPrice, exitPrice, quantity float64) float64 {
-	switch strings.ToUpper(side) {
-	case "SELL":
-		return (entryPrice - exitPrice) * quantity
-	default: // BUY
-		return (exitPrice - entryPrice) * quantity
-	}
 }
 
 func newUUID() string {

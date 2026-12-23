@@ -19,7 +19,9 @@ import (
 	ordercreate "trading_bot/internal/application/order/create"
 	orderfill "trading_bot/internal/application/order/fill"
 	syncportfolio "trading_bot/internal/application/portfolio/sync"
+	positionmark "trading_bot/internal/application/position/mark"
 	riskevaluate "trading_bot/internal/application/risk/evaluate"
+	risksweep "trading_bot/internal/application/risk/sweep"
 	"trading_bot/internal/config"
 	tradingbotdb "trading_bot/internal/database"
 	"trading_bot/internal/database/generated"
@@ -43,6 +45,10 @@ func main() {
 	defer stop()
 
 	cfg := config.LoadJSONConfig()
+	if err := cfg.RiskLimits.Validate(); err != nil {
+		slog.Error("invalid configuration", slog.Any("error", err))
+		os.Exit(1)
+	}
 
 	version := cfg.Application.Version
 	if version == "" {
@@ -73,7 +79,9 @@ func main() {
 	queries := generated.New(db)
 	kucoinSvc := kucoin.NewService(cfg.KuCoin)
 
-	// Portfolio sync handler — runs at the start of every pipeline tick.
+	// Portfolio sync handler — runs at the start of every pipeline tick. It
+	// journals the real exchange balances for observability only: the risk gate
+	// evaluates the paper portfolio (lots, OPEN orders and the paper cash ledger).
 	syncHandler := syncportfolio.NewHandler(kucoinSvc, queries, logger)
 
 	// Candidate find handler.
@@ -84,12 +92,15 @@ func main() {
 
 	// Risk evaluate handler.
 	gate := riskevaluate.NewHardRiskGate()
-	riskEvalHandler := riskevaluate.NewHandler(db, gate, cfg.RiskLimits, logger)
+	riskEvalHandler := riskevaluate.NewHandler(db, gate, cfg.RiskLimits, cfg.TradingBot.PaperStartingCashUsdt, logger)
+	riskSweepHandler := risksweep.NewHandler(queries, riskEvalHandler,
+		time.Duration(cfg.TradingBot.CandidateMaxAgeMinutes)*time.Minute, logger)
 
 	// Order lifecycle handlers.
 	orderCreateHandler := ordercreate.NewHandler(db, logger)
 	orderFillHandler := orderfill.NewHandler(db, kucoinSvc, logger)
 	orderCloseHandler := orderclose.NewHandler(db, kucoinSvc, logger)
+	positionMarkHandler := positionmark.NewHandler(queries, kucoinSvc, logger)
 
 	interval := time.Duration(cfg.TradingBot.PollIntervalSeconds) * time.Second
 	logger.Info("trading bot started",
@@ -109,12 +120,12 @@ func main() {
 	defer tick.Stop()
 
 	// Run immediately on startup, then on each tick.
-	runPipeline(ctx, logger, cfg, syncHandler, findHandler, riskEvalHandler, orderCreateHandler, orderFillHandler)
+	runPipeline(ctx, logger, cfg, syncHandler, findHandler, riskEvalHandler, riskSweepHandler, orderCreateHandler, orderFillHandler, positionMarkHandler)
 
 	for {
 		select {
 		case <-tick.C:
-			runPipeline(ctx, logger, cfg, syncHandler, findHandler, riskEvalHandler, orderCreateHandler, orderFillHandler)
+			runPipeline(ctx, logger, cfg, syncHandler, findHandler, riskEvalHandler, riskSweepHandler, orderCreateHandler, orderFillHandler, positionMarkHandler)
 		case <-ctx.Done():
 			logger.Info("shutting down")
 			return
@@ -129,10 +140,12 @@ func runPipeline(
 	syncHandler app.Handler[syncportfolio.Command, syncportfolio.Result],
 	findHandler app.Handler[findcandidatetrade.Command, findcandidatetrade.Result],
 	riskEvalHandler app.Handler[riskevaluate.Command, riskevaluate.Result],
+	riskSweepHandler app.Handler[risksweep.Command, risksweep.Result],
 	orderCreateHandler app.Handler[ordercreate.Command, ordercreate.Result],
 	orderFillHandler app.Handler[orderfill.Command, orderfill.Result],
+	positionMarkHandler app.Handler[positionmark.Command, positionmark.Result],
 ) {
-	// Sync portfolio from exchange first — keeps balances and positions fresh.
+	// Journal real exchange balances (observability only; the gate does not read them).
 	if _, err := syncHandler.Handle(ctx, syncportfolio.Command{}); err != nil {
 		logger.WarnContext(ctx, "portfolio sync failed, continuing with stale data",
 			slog.Any("error", err))
@@ -179,12 +192,22 @@ func runPipeline(
 	}
 	wg.Wait()
 
+	// Retry candidates whose inline evaluation failed (or a previous tick's).
+	if _, err := riskSweepHandler.Handle(ctx, risksweep.Command{}); err != nil {
+		logger.ErrorContext(ctx, "risk/sweep pipeline error", slog.Any("error", err))
+	}
+
 	// Once per tick: create orders for newly approved decisions, then check fills.
 	if _, err := orderCreateHandler.Handle(ctx, ordercreate.Command{}); err != nil {
 		logger.ErrorContext(ctx, "order/create pipeline error", slog.Any("error", err))
 	}
 	if _, err := orderFillHandler.Handle(ctx, orderfill.Command{}); err != nil {
 		logger.ErrorContext(ctx, "order/fill pipeline error", slog.Any("error", err))
+	}
+	// Mark open lots (including ones filled just now) to market, so the next
+	// tick's gate sees current exposure.
+	if _, err := positionMarkHandler.Handle(ctx, positionmark.Command{}); err != nil {
+		logger.ErrorContext(ctx, "position/mark pipeline error", slog.Any("error", err))
 	}
 }
 

@@ -144,3 +144,54 @@ func contains(slice []string, s string) bool {
 	}
 	return false
 }
+
+// --- SELL: closes open longs (spot only, no shorts) ---
+
+func sellCtx() RiskContext {
+	ctx := baseCtx()
+	ctx.Candidate.Side = "SELL"
+	ctx.Portfolio.SymbolOpenQuantity = map[string]float64{"BTCUSDT": 0.03}
+	return ctx
+}
+
+func TestHardRiskGate_Sell_NoOpenLots_RejectsNoPositionToSell(t *testing.T) {
+	ctx := sellCtx()
+	ctx.Portfolio.SymbolOpenQuantity = map[string]float64{}
+
+	decision := NewHardRiskGate().Evaluate(ctx)
+
+	if decision.Decision != DecisionReject || !contains(decision.Reasons, ReasonNoPositionToSell) {
+		t.Errorf("expected REJECT %s, got %s %v", ReasonNoPositionToSell, decision.Decision, decision.Reasons)
+	}
+}
+
+func TestHardRiskGate_Sell_AlreadyPending_RejectsSellAlreadyPending(t *testing.T) {
+	ctx := sellCtx()
+	ctx.Portfolio.PendingSellSymbols = map[string]bool{"BTCUSDT": true}
+
+	decision := NewHardRiskGate().Evaluate(ctx)
+
+	if decision.Decision != DecisionReject || !contains(decision.Reasons, ReasonSellAlreadyPending) {
+		t.Errorf("expected REJECT %s, got %s %v", ReasonSellAlreadyPending, decision.Decision, decision.Reasons)
+	}
+}
+
+// Exits reduce risk, so the entry limits never block them.
+func TestHardRiskGate_Sell_EntryLimitsBreached_StillApproves(t *testing.T) {
+	ctx := sellCtx()
+	ctx.TradingHistory.DailyPnL = -1000
+	ctx.TradingHistory.ConsecutiveLosses = 10
+	ctx.Portfolio.TotalExposure = 1_000_000
+	ctx.Portfolio.SymbolExposure["BTCUSDT"] = 1_000_000
+	ctx.Portfolio.OpenPositions = 99
+	ctx.Portfolio.AvailableCash = 0
+
+	decision := NewHardRiskGate().Evaluate(ctx)
+
+	if decision.Decision != DecisionApprove {
+		t.Fatalf("expected APPROVE, got %s %v", decision.Decision, decision.Reasons)
+	}
+	if want := 0.03 * 50000; decision.PositionSize != want {
+		t.Errorf("PositionSize: got %v, want %v (open quantity × entry price)", decision.PositionSize, want)
+	}
+}
