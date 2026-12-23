@@ -4,26 +4,26 @@
 
 Every business operation is a `handler.go` file inside `internal/application/{feature}/{operation}/`.
 
-All KuCoin HTTP communication goes through the `internal/services/kucoin/` package — never in application handlers directly.
+All KuCoin HTTP communication goes through the `internal/services/kucoin/` package, never in application handlers directly.
 
 ### Handler anatomy
 
 Every handler follows this exact pattern (see `candidatetrade/find/handler.go`):
 
 ```go
-// Command — the handler's input (exported struct).
+// Command: the handler's input (exported struct).
 type Command struct { ... }
 
-// Result — the handler's output (exported struct). Empty Result{} = no action taken.
+// Result: the handler's output (exported struct). Empty Result{} = no action taken.
 type Result struct { ... }
 
-// handler — private struct holding injected dependencies.
+// handler: private struct holding injected dependencies.
 type handler struct { ... }
 
-// NewHandler — the only exported constructor; returns the shared Handler interface.
+// NewHandler: the only exported constructor; returns the shared Handler interface.
 func NewHandler(...) app.Handler[Command, Result] { return &handler{...} }
 
-// Handle — implements app.Handler[Command, Result].
+// Handle: implements app.Handler[Command, Result].
 func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) { ... }
 ```
 
@@ -40,16 +40,34 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) { ...
 | `position` | `mark` | `application/position/mark` | `Queries` (`generated.Queries`), `CandleSource` (`kucoin.Service`) |
 | `portfolio` | `sync` | `application/portfolio/sync` | `kucoin.Service`, `generated.Queries` |
 
-Handlers that write more than one row take `*sql.DB` and run their writes in one transaction via `generated.New(db).WithTx(tx)`. Every `CandleSource` is a one-method interface declared in the handler's own package, so tests pass a fake instead of KuCoin.
+Where one logical step writes several rows (`risk/evaluate`, `order/fill`, `order/close`), the handler takes `*sql.DB` and runs that step in one transaction via `generated.New(db).WithTx(tx)`. `order/create` also takes `*sql.DB` but writes each order on its own, since orders are independent. Every `CandleSource` is a one-method interface declared in the handler's own package, so tests pass a fake instead of KuCoin.
+
+### Pipeline tick
+
+`runPipeline` in `cmd/main.go` runs, in order:
+
+```
+portfolio/sync                        journal real balances (non-fatal, not read by the gate)
+per symbol×timeframe goroutine:
+  candidatetrade/find                 → Result{TradeId}
+  risk/evaluate (if TradeId != "")    inline, same goroutine
+wg.Wait()
+risk/sweep                            retry fresh candidates without a decision
+order/create                          OPEN orders for approved decisions
+order/fill                            fill crossed orders: BUY opens a lot, SELL closes lots
+position/mark                         mark open lots to the latest 15min close
+```
+
+`order/close` is not part of the tick: it runs from `POST /orders/{id}/close` (404 unknown order, 409 not a FILLED BUY).
 
 ### KuCoin service
 
-`internal/services/kucoin/` owns all KuCoin API communication (split into `config.go`, `balance.go`, `open_order.go`, `service.go` — all `package kucoin`):
+`internal/services/kucoin/` owns all KuCoin API communication (split into `config.go`, `balance.go`, `open_order.go`, `service.go`, all `package kucoin`):
 
-- `NewService(cfg Config)` — single constructor; pass populated `Config` for authenticated use, empty `Config{}` for public-only use
-- `GetClosedCandles(ctx, symbol, timeframe, limit)` — fetches candles; reverses to oldest-first
-- `GetBalances(ctx)` — spot account balances via `/api/v1/accounts?type=trade` (V2 Signature auth)
-- `GetOpenOrders(ctx)` — active orders via `/api/v1/orders?status=active&tradeType=TRADE` (V2 Signature auth)
+- `NewService(cfg Config)`: single constructor; pass populated `Config` for authenticated use, empty `Config{}` for public-only use
+- `GetClosedCandles(ctx, symbol, timeframe, limit)`: returns up to `limit` closed candles, oldest-first. Always sends a `startAt`/`endAt` window (without one KuCoin returns only 100 rows), drops the candle still forming, and errors on an unknown timeframe or a `limit` outside 1..1499. `Config.BaseUrl` overrides the API host (tests point it at `httptest`).
+- `GetBalances(ctx)`: spot account balances via `/api/v1/accounts?type=trade` (V2 Signature auth)
+- `GetOpenOrders(ctx)`: active orders via `/api/v1/orders?status=active&tradeType=TRADE` (V2 Signature auth)
 
 Domain types defined in `kucoin` package: `Config`, `Balance`, `OpenOrder`, `Candle` (via `marketdata`).
 
@@ -78,7 +96,7 @@ Three core concepts form the signal pipeline:
 | `Strategy` | `strategy` | Decides whether market conditions warrant a trade signal |
 | `handler` | `application/candidatetrade/find` | Orchestrates the pipeline: fetches candles, evaluates, deduplicates, and persists |
 
-`Snapshot` (output of `Engine`) is the glue — consumed by `Strategy` for decisions and written directly to PostgreSQL via sqlc.
+`Snapshot` (output of `Engine`) is the glue: consumed by `Strategy` for decisions and written directly to PostgreSQL via sqlc.
 
 ### Signal pipeline flow
 
@@ -89,7 +107,7 @@ KuCoin REST API
 indicator.Engine.Calculate()
     │  indicator.Snapshot  (RSI, BB, RSISlope, DivergenceType)
     ▼
-strategy.Strategy.Evaluate(MarketContext{Candle, Snapshot})
+strategy.Strategy.Evaluate(MarketContext{Candle, Indicators})
     │  *strategy.Signal  (nil = no signal, stop here)
     ▼
 handler: idempotency key check (in-memory seen map)
@@ -101,7 +119,7 @@ DB via sqlc InsertCandidateTrade (ON CONFLICT DO NOTHING)
 ### Architecture notes
 
 - There is no intermediate domain object between `Signal` and the database row. The handler builds `InsertCandidateTradeParams` directly.
-- In-memory deduplication (`sync.Mutex` + `seen map[string]struct{}`) guards against re-processing the same candle within a single process run. The DB `ON CONFLICT DO NOTHING` on `idempotency_key` guards against duplicates across restarts.
+- In-memory deduplication (`sync.Mutex` + `seen map[string]struct{}`) guards against re-processing the same candle within a single process run: `reserve(key)` claims the key before the insert, and `release(key)` frees it if the insert fails so the next tick retries. The DB `ON CONFLICT DO NOTHING` on `idempotency_key` guards against duplicates across restarts; when it affects no rows the handler returns an empty `Result` and logs nothing.
 - Idempotency key format: `Symbol:Timeframe:CloseTime:StrategyName:StrategyVersion`
 - Business logic (dedup, key generation, persistence) lives in `internal/application/candidatetrade/find/handler.go`, not in separate domain packages.
 
@@ -126,7 +144,7 @@ package "marketdata" {
 
 package "indicator" {
   interface Engine {
-    + Calculate([]Candle): Snapshot
+    + Calculate([]Candle): (Snapshot, error)
   }
 
   class Snapshot {
@@ -148,7 +166,7 @@ package "strategy" {
   }
 
   interface Strategy {
-    + Evaluate(MarketContext): *Signal
+    + Evaluate(MarketContext): (*Signal, error)
   }
 
   class Signal {
@@ -171,7 +189,7 @@ package "application/candidatetrade/find" {
     - eng: indicator.Engine
     - strat: strategy.Strategy
     - inserter: TradeInserter
-    - seen: map[string]struct{}
+    - seen: map[string]struct{}  (reserve / release)
     + Handle(Command): Result
   }
 
@@ -202,9 +220,9 @@ end note
 @enduml
 ```
 
-### risk/evaluate Handler — DB Table Access
+### risk/evaluate Handler: DB Table Access
 
-All reads and writes after the existing-decision check run in one transaction, after `LockRiskEvaluation`.
+`GetRiskDecisionByCandidate` and `GetCandidateTrade` run first, outside any transaction. Everything else runs in one transaction that starts with `LockRiskEvaluation` and checks for an existing decision again once the lock is held.
 
 ```plantuml
 @startuml risk_evaluate_db
@@ -222,7 +240,7 @@ database trade_outcomes
 
 component "risk/evaluate\nhandler" as handler
 
-handler --> risk_decisions      : READ GetRiskDecisionByCandidate\n(idempotency, before and after the lock)
+handler --> risk_decisions      : READ GetRiskDecisionByCandidate\n(before the transaction, and again under the lock)
 handler --> candidate_trades    : READ GetCandidateTrade
 handler --> positions           : READ GetOpenPositions (open lots)
 handler --> paper_orders        : READ GetPendingBuyExposure\nGetPendingSellSymbols
