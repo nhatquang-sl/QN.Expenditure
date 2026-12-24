@@ -33,109 +33,108 @@ Make the trading platform multi-user and add a separate service, **trading_api**
 5. As a user, I want to be certain that no request can show or change another user's portfolio, so that my trading data stays private.
 6. As a user, I want a resource belonging to someone else to look exactly like a resource that does not exist, so that nobody can discover other users' orders or lots by guessing Ids.
 7. As a user, I want actions that change my account to be rejected when they come from another website, so that a malicious page cannot close my positions or change my settings using my cookie.
-8. As a user, I want logging out of the web app to stop trading pages working within a short time, so that a forgotten or stolen session does not stay useful for weeks.
 
 ### Account setup
 
-9. As a new user, I want to create a trading account with a paper starting cash amount, so that I can start paper trading.
-10. As a new user, I want sensible default risk limits applied when my account is created, so that I can trade safely before tuning anything.
-11. As a user without a trading account, I want every trading feature to tell me my account is not set up, so that I know the first step.
-12. As a user, I want creating my account twice to be rejected, so that I cannot accidentally reset my paper history.
-13. As a user, I want my paper starting cash fixed once my account exists, so that my past decisions and PnL stay meaningful.
+8. As a new user, I want to create a trading account with a paper starting cash amount, so that I can start paper trading.
+9. As a new user, I want sensible default risk limits applied when my account is created, so that I can trade safely before tuning anything.
+10. As a user without a trading account, I want every trading feature to tell me my account is not set up, so that I know the first step.
+11. As a user, I want creating my account twice to be rejected, so that I cannot accidentally reset my paper history.
+12. As a user, I want my paper starting cash fixed once my account exists, so that my past decisions and PnL stay meaningful.
 
 ### Subscriptions
 
-14. As a user, I want to choose which symbols and timeframes I trade, so that the bot only acts on markets I care about.
-15. As a user, I want to replace my subscription list in one action, so that changing my markets is simple.
-16. As a user, I want an unknown symbol or unsupported timeframe rejected with a plain message, so that I do not subscribe to something the bot cannot trade.
-17. As a user, I want a new subscription to apply only to signals created after I subscribed, so that I am not suddenly entered into an old signal.
-18. As a user, I want to see my current subscriptions, so that I know what the bot is watching for me.
+13. As a user, I want to choose which symbols and timeframes I trade, so that the bot only acts on markets I care about.
+14. As a user, I want to replace my subscription list in one action, so that changing my markets is simple.
+15. As a user, I want an unknown symbol or unsupported timeframe rejected with a plain message, so that I do not subscribe to something the bot cannot trade.
+16. As a user, I want a new subscription to apply only to signals created after I subscribed, so that I am not suddenly entered into an old signal.
+17. As a user, I want to see my current subscriptions, so that I know what the bot is watching for me.
 
 ### Risk limits
 
-19. As a user, I want to see my current risk limits, so that I understand how the hard risk gate will treat my candidate trades.
-20. As a user, I want to change my maximum daily loss, maximum portfolio exposure, maximum symbol exposure, maximum open positions, maximum consecutive losses, minimum order size and order size, so that the bot trades to my own risk appetite.
-21. As a user, I want invalid limits (for example an order size below the minimum order size, or negative values) rejected with one plain message, so that I cannot save a setting that would break the gate.
-22. As a user, I want new limits to apply from the next evaluation, so that the change takes effect without a restart.
-23. As a user, I want each risk decision to record the limits it was evaluated against, so that I can still explain an old decision after I change my limits.
+18. As a user, I want to see my current risk limits, so that I understand how the hard risk gate will treat my candidate trades.
+19. As a user, I want to change my maximum daily loss, maximum portfolio exposure, maximum symbol exposure, maximum open positions, maximum consecutive losses, minimum order size and order size, so that the bot trades to my own risk appetite.
+20. As a user, I want invalid limits (for example an order size below the minimum order size, or negative values) rejected with one plain message, so that I cannot save a setting that would break the gate.
+21. As a user, I want new limits to apply from the next evaluation, so that the change takes effect without a restart.
+22. As a user, I want each risk decision to record the limits it was evaluated against, so that I can still explain an old decision after I change my limits.
 
 ### Pausing trading
 
-24. As a user, I want to turn trading off for my account, so that the bot stops taking new positions for me.
-25. As a user, I want orders that are already open to still fill while trading is off, so that pausing never leaves a half-finished trade.
-26. As a user, I want my close requests to still be processed while trading is off, so that I can exit positions after pausing.
-27. As a user, I want to turn trading back on, so that the bot resumes evaluating new signals for me.
+23. As a user, I want to turn trading off for my account, so that the bot stops taking new positions for me.
+24. As a user, I want orders that are already open to still fill while trading is off, so that pausing never leaves a half-finished trade.
+25. As a user, I want my close requests to still be processed while trading is off, so that I can exit positions after pausing.
+26. As a user, I want to turn trading back on, so that the bot resumes evaluating new signals for me.
 
 ### Exchange credentials
 
-28. As a user, I want to store my KuCoin API key, secret and passphrase, so that my real exchange balances can be journalled alongside my paper portfolio.
-29. As a user, I want my credentials never shown back to me or anyone else, so that they cannot leak through the API.
-30. As a user, I want to see whether credentials are connected, when they were last used and the last error, so that I know whether balance syncing works.
-31. As a user, I want to remove my credentials, so that the platform stops calling KuCoin on my behalf.
-32. As a user, I want one user's broken credentials not to affect other users' balance syncing, so that the platform stays reliable.
+27. As a user, I want to store my KuCoin API key, secret and passphrase, so that my real exchange balances can be journalled alongside my paper portfolio.
+28. As a user, I want my credentials never shown back to me or anyone else, so that they cannot leak through the API.
+29. As a user, I want to see whether credentials are connected, when they were last used and the last error, so that I know whether balance syncing works.
+30. As a user, I want to remove my credentials, so that the platform stops calling KuCoin on my behalf.
+31. As a user, I want one user's broken credentials not to affect other users' balance syncing, so that the platform stays reliable.
 
 ### Portfolio and positions
 
-33. As a user, I want a portfolio summary with equity, available paper cash, total exposure, realised PnL, unrealised PnL, today's PnL, open positions, pending BUYs, win rate, consecutive losses and whether trading is on, so that I can see how I am doing at a glance.
-34. As a user, I want the summary's cash and equity to match exactly what the hard risk gate uses, so that the dashboard never disagrees with the bot's decisions.
-35. As a user, I want to list my open lots with quantity, entry price, current price, unrealised PnL in value and percentage, and when each opened, so that I know what I hold.
-36. As a user, I want each lot to show the signal that opened it (timeframe, strategy, score), so that I know why I hold it.
-37. As a user, I want to list my closed lots, so that I can review past holdings.
-38. As a user, I want an open lot to show whether a close request is already pending, so that I do not request it twice.
+32. As a user, I want a portfolio summary with equity, available paper cash, total exposure, realised PnL, unrealised PnL, today's PnL, open positions, pending BUYs, win rate, consecutive losses and whether trading is on, so that I can see how I am doing at a glance.
+33. As a user, I want the summary's cash and equity to match exactly what the hard risk gate uses, so that the dashboard never disagrees with the bot's decisions.
+34. As a user, I want to list my open lots with quantity, entry price, current price, unrealised PnL in value and percentage, and when each opened, so that I know what I hold.
+35. As a user, I want each lot to show the signal that opened it (timeframe, strategy, score), so that I know why I hold it.
+36. As a user, I want to list my closed lots, so that I can review past holdings.
+37. As a user, I want an open lot to show whether a close request is already pending, so that I do not request it twice.
 
 ### Closing positions
 
-39. As a user, I want to request a close on one of my open lots, so that I can exit a position when I choose.
-40. As a user, I want my close request accepted immediately with a request Id, so that the page stays responsive while the bot processes it.
-41. As a user, I want to check a close request's status, net PnL and any error, so that I know when and how it completed.
-42. As a user, I want repeated clicks on close to return the same pending request, so that I never close twice.
-43. As a user, I want a close request for a lot that is already closed rejected with a plain message, so that I understand nothing happened.
-44. As a user, I want a failed close (for example a lot that could not be closed) recorded with a readable reason, so that I can act on it.
+38. As a user, I want to request a close on one of my open lots, so that I can exit a position when I choose.
+39. As a user, I want my close request accepted immediately with a request Id, so that the page stays responsive while the bot processes it.
+40. As a user, I want to check a close request's status, net PnL and any error, so that I know when and how it completed.
+41. As a user, I want repeated clicks on close to return the same pending request, so that I never close twice.
+42. As a user, I want a close request for a lot that is already closed rejected with a plain message, so that I understand nothing happened.
+43. As a user, I want a failed close (for example a lot that could not be closed) recorded with a readable reason, so that I can act on it.
 
 ### Trades and orders
 
-45. As a user, I want to list my trade outcomes with entry price, exit price, quantity, gross and net PnL, close reason, opening and closing times and holding time, so that I can review results.
-46. As a user, I want to filter trade outcomes by symbol and date range, so that I can focus on one market or period.
-47. As a user, I want to list my paper orders by status (open, filled, closed), so that I can see what is pending.
-48. As a user, I want long lists to page reliably without skipping or repeating rows, so that I can browse my full history.
+44. As a user, I want to list my trade outcomes with entry price, exit price, quantity, gross and net PnL, close reason, opening and closing times and holding time, so that I can review results.
+45. As a user, I want to filter trade outcomes by symbol and date range, so that I can focus on one market or period.
+46. As a user, I want to list my paper orders by status (open, filled, closed), so that I can see what is pending.
+47. As a user, I want long lists to page reliably without skipping or repeating rows, so that I can browse my full history.
 
 ### Signals and reasoning
 
-49. As a user, I want to see the shared signals for my subscriptions with side, score, reasons and key indicators, so that I know what the strategy saw.
-50. As a user, I want each signal to show my own risk decision (approved, rejected or still pending) with its reasons and position size, so that I know what the bot did for me.
-51. As a user, I want to filter signals by symbol, timeframe and decision, so that I can find, for example, every rejection on BTCUSDT.
-52. As a user, I want to open a signal's full timeline (candidate trade, portfolio snapshot, risk context, risk decision, paper order, fill, lot, trade outcome), so that I can understand exactly why a trade happened or did not.
-53. As a user, I want missing timeline stages shown as empty, so that I can see where the journey stopped.
-54. As a user, I want signals for markets I do not subscribe to hidden from me, so that the list stays relevant.
+48. As a user, I want to see the shared signals for my subscriptions with side, score, reasons and key indicators, so that I know what the strategy saw.
+49. As a user, I want each signal to show my own risk decision (approved, rejected or still pending) with its reasons and position size, so that I know what the bot did for me.
+50. As a user, I want to filter signals by symbol, timeframe and decision, so that I can find, for example, every rejection on BTCUSDT.
+51. As a user, I want to open a signal's full timeline (candidate trade, portfolio snapshot, risk context, risk decision, paper order, fill, lot, trade outcome), so that I can understand exactly why a trade happened or did not.
+52. As a user, I want missing timeline stages shown as empty, so that I can see where the journey stopped.
+53. As a user, I want signals for markets I do not subscribe to hidden from me, so that the list stays relevant.
 
 ### Errors
 
-55. As a user, I want every error to be a short plain message, so that the app can show it in a notification without technical detail.
-56. As a user, I want unexpected failures to say "Internal Server Error" without internals, so that nothing sensitive is exposed.
+54. As a user, I want every error to be a short plain message, so that the app can show it in a notification without technical detail.
+55. As a user, I want unexpected failures to say "Internal Server Error" without internals, so that nothing sensitive is exposed.
 
 ### Bot behaviour
 
-57. As a user, I want my open lots, pending BUYs, cash and daily loss to be the only things counted against my limits, so that other users' trading never blocks mine.
-58. As a user, I want a SELL signal to close only my own lots on that symbol, so that another user's SELL never closes my positions.
-59. As a user, I want my risk evaluation never to wait on another user's, so that busy accounts do not slow mine down.
-60. As a user, I want a candidate trade whose evaluation failed to be retried for me while it is still fresh, so that a transient error does not cost me a trade.
-61. As a user, I want the latest price applied to my open lots every tick, so that unrealised PnL and exposure are current.
+56. As a user, I want my open lots, pending BUYs, cash and daily loss to be the only things counted against my limits, so that other users' trading never blocks mine.
+57. As a user, I want a SELL signal to close only my own lots on that symbol, so that another user's SELL never closes my positions.
+58. As a user, I want my risk evaluation never to wait on another user's, so that busy accounts do not slow mine down.
+59. As a user, I want a candidate trade whose evaluation failed to be retried for me while it is still fresh, so that a transient error does not cost me a trade.
+60. As a user, I want the latest price applied to my open lots every tick, so that unrealised PnL and exposure are current.
 
 ### Operator and developer
 
-62. As the operator, I want my existing paper history carried into my new user account (or deliberately reset), so that the migration to multi-user is a choice, not an accident.
-63. As the operator, I want signal generation cost to stay the same however many users subscribe to a market, so that adding users does not multiply KuCoin requests.
-64. As the operator, I want the bot to keep trading when trading_api is restarted or fails, so that deployments of one never interrupt the other.
-65. As the operator, I want trading_api unable to write the trading journal at the database level, so that the bot stays the single writer of trading history.
-66. As the operator, I want trading_api reachable only through the web app's origin, so that it has no extra public surface.
-67. As the operator, I want the encryption key for credentials kept outside the database, so that a database dump alone does not expose them.
-68. As the operator, I want the Postgres connection budget to stay within limits after adding trading_api, so that no service is starved of connections.
-69. As a frontend developer, I want a generated TypeScript client for trading_api, so that requests and responses are typed and consistent with the existing generated client.
-70. As a frontend developer, I want the trading_api client to share the existing HTTP instance and 401 refresh handling, so that I do not write auth code twice.
-71. As a developer, I want the API contract generated from the Go code, so that documentation cannot drift from behaviour.
-72. As a developer, I want a check that fails when the committed API spec is out of date, so that the TypeScript client is never generated from a stale contract.
-73. As a developer, I want the API docs page available outside production only, so that I can explore the API locally without exposing it publicly.
-74. As a developer, I want a test that proves a token produced by the real .NET token code is accepted by trading_api, so that claim names or issuer settings can never silently diverge.
+61. As the operator, I want my existing paper history carried into my new user account (or deliberately reset), so that the migration to multi-user is a choice, not an accident.
+62. As the operator, I want signal generation cost to stay the same however many users subscribe to a market, so that adding users does not multiply KuCoin requests.
+63. As the operator, I want the bot to keep trading when trading_api is restarted or fails, so that deployments of one never interrupt the other.
+64. As the operator, I want trading_api unable to write the trading journal at the database level, so that the bot stays the single writer of trading history.
+65. As the operator, I want trading_api reachable only through the web app's origin, so that it has no extra public surface.
+66. As the operator, I want the encryption key for credentials kept outside the database, so that a database dump alone does not expose them.
+67. As the operator, I want the Postgres connection budget to stay within limits after adding trading_api, so that no service is starved of connections.
+68. As a frontend developer, I want a generated TypeScript client for trading_api, so that requests and responses are typed and consistent with the existing generated client.
+69. As a frontend developer, I want the trading_api client to share the existing HTTP instance and 401 refresh handling, so that I do not write auth code twice.
+70. As a developer, I want the API contract generated from the Go code, so that documentation cannot drift from behaviour.
+71. As a developer, I want a check that fails when the committed API spec is out of date, so that the TypeScript client is never generated from a stale contract.
+72. As a developer, I want the API docs page available outside production only, so that I can explore the API locally without exposing it publicly.
+73. As a developer, I want a test that proves a token produced by the real .NET token code is accepted by trading_api, so that claim names or issuer settings can never silently diverge.
 
 ## Implementation Decisions
 
@@ -190,7 +189,7 @@ Make the trading platform multi-user and add a separate service, **trading_api**
 - The token is read from the `accessToken` cookie only, matching the WebAPI's bearer setup.
 - Validation: HS256 only (any other algorithm, including `none`, is rejected); signature with the WebAPI's access token secret; issuer and audience equal to the WebAPI's configured values; expiry checked with a 5 minute clock skew, matching .NET's default; a non-empty `id` claim. trading_api's config carries the same secret, issuer and audience values.
 - Claims used: `id` as user Id; `type` where `NEED_ACTIVATE` (unconfirmed email) is rejected with 403 and "email not confirmed". Other claims (`emailCus`, `firstName`, `lastName`, `emailConfirmed`, `rte`) are not needed.
-- No revocation list and no Redis. Instead, as a **prerequisite**, the WebAPI access token lifetime drops from 30 days to 30 minutes; refresh token lifetimes (5 hours, or 30 days with remember me) are unchanged.
+- No revocation list and no Redis: a valid token is trusted until it expires, exactly as the WebAPI trusts it. Token lifetimes are the WebAPI's concern and are unchanged.
 - Missing, invalid or expired tokens return 401. The frontend's existing 401 handler refreshes through the WebAPI and retries.
 - **CSRF**: because production cookies are `SameSite=None`, every non-safe request must have a JSON content type and either an `Origin` equal to the configured web app origin or `Sec-Fetch-Site: same-origin`; otherwise 403. trading_api sends no CORS headers.
 
@@ -229,12 +228,119 @@ All routes are under `/trading-api/`, require a valid token, and are scoped to t
 
 ### Rollout
 
-0. Shorten the WebAPI access token lifetime.
-1. Multi-user bot with only the operator's account; compare a day of decisions with the single-user behaviour.
-2. Public shared code in the trading_bot module.
-3. trading_api read endpoints behind nginx.
-4. Settings, credentials and close requests; remove any client use of the old bot close endpoint.
-5. Onboard a second user once isolation tests pass and both services run cleanly together.
+Ship the vertical slices below in order. Slice 1 runs for a day with only the operator's account, and its decisions are compared with the single-user behaviour, before slice 2 starts. A second user is onboarded only after slice 8, once isolation tests pass and both services run cleanly together.
+
+## Vertical Slices
+
+Each slice cuts through every layer it needs (schema, bot, shared code, trading_api, contract, proxy) and ends with behaviour that can be shown working at a test seam. Public shared code is extracted in the slice that first needs it, not up front. Every trading_api slice extends the committed OpenAPI spec and regenerates the TypeScript client.
+
+### Slice 1: Multi-user trading engine (trading_bot)
+
+- **Status:** implemented, not yet deployed.
+- **Stories:** 16, 22, 24, 25, 31, 56 to 62, 66.
+- **Includes:** the data model changes and migration; per-user evaluation, sweep, order creation, fill, close and position marking; close request processing; approval expiry; per-user balance sync with encrypted credentials; account bootstrap; removal of the bot's HTTP server.
+- **Done when:** the pipeline integration test proves two users are isolated, and the bot runs in production with the operator's bootstrapped account (bootstrap user Id and credentials key configured).
+- **Blocked by:** nothing.
+
+### Slice 2: trading_api skeleton with authentication
+
+- **Stories:** 1 to 5, 54, 55, 63 to 65, 67 to 73.
+- **Includes:**
+  - the new module, config, logging and health endpoint;
+  - access token validation and the `NEED_ACTIVATE` rejection;
+  - the `{"message"}` error contract;
+  - the dedicated Postgres role, read-only for now;
+  - the nginx and Vite proxies, the Docker service and the connection budget update;
+  - the OpenAPI export command, NSwag configuration and spec drift check;
+  - the .NET token fixtures.
+  - The first account-scoped route, `GET /settings/account`, returns 404 "account not set up" until slice 3 creates accounts, and the bootstrapped operator's account once it exists.
+  - **Shared code:** the embedded migrations, for trading_api tests.
+- **Done when:** HTTP tests cover 401, 403 and the token edge cases, and accept the .NET fixture token. The operator can read their account through the web app's origin. The generated client is committed.
+- **Blocked by:** slice 1.
+
+### Slice 3: Create an account and pause trading
+
+- **Stories:** 7 to 12, 23, 26.
+- **Includes:**
+  - `POST /account` and `PATCH /settings/account`;
+  - the CSRF check, which arrives with this first mutating route;
+  - write grants on the trading account and risk limits tables.
+  - **Shared code:** risk limits defaults.
+- **Done when:**
+  - HTTP tests cover account creation with default limits, the 409 on a second create, and the trading toggle;
+  - the CSRF rejections are covered;
+  - the pipeline test shows a paused account takes no new trades.
+- **Blocked by:** slice 2.
+
+### Slice 4: Risk limits
+
+- **Stories:** 18 to 22.
+- **Includes:** `GET` and `PUT /settings/risk-limits`, with flattened validation messages.
+  - **Shared code:** risk limits validation.
+- **Done when:** HTTP tests cover the read, a valid replace and each invalid case. The next evaluation records the new limits in its risk context.
+- **Blocked by:** slice 3.
+
+### Slice 5: Subscriptions
+
+- **Stories:** 13 to 17.
+- **Includes:** `GET` and `PUT /settings/subscriptions`; the symbol allow-list and supported timeframes; write grant on the subscriptions table.
+- **Done when:** HTTP tests cover replace, unknown symbol and unsupported timeframe. The bot scans the new market on its next tick and does not evaluate signals created before the subscription.
+- **Blocked by:** slice 3, and open decision 1.
+
+### Slice 6: Portfolio summary
+
+- **Stories:** 32, 33.
+- **Includes:** `GET /portfolio/summary`.
+  - **Shared code:** the cash ledger and snapshot arithmetic, used by both the gate and the summary.
+- **Done when:** HTTP tests show the summary's cash and equity equal the gate's figures for seeded lots, pending BUYs and outcomes.
+- **Blocked by:** slice 2.
+
+### Slice 7: Positions
+
+- **Stories:** 34, 35, 36, 47.
+- **Includes:** `GET /positions?status=open|closed` with signal context; the keyset pagination used by every later list.
+- **Done when:** HTTP tests cover both statuses, another user's lots staying hidden, and paging with no skipped or repeated rows.
+- **Blocked by:** slice 2.
+
+### Slice 8: Close a position
+
+- **Stories:** 6, 37 to 43.
+- **Includes:** `POST /positions/{id}/close` (202 with request Id, existing pending request returned, 409 if closed); `GET /close-requests/{id}`; the pending-request flag on open lots; insert grant on close requests.
+- **Done when:**
+  - HTTP tests cover the 202 flow, idempotent repeat clicks, 409 and another user's lot (404);
+  - the pipeline test shows the bot completing an API-made request.
+- **Blocked by:** slice 7.
+
+### Slice 9: Trades and orders
+
+- **Stories:** 44, 45, 46.
+- **Includes:** `GET /trades` with symbol and date filters; `GET /orders` by status.
+- **Done when:** HTTP tests cover the filters, pagination and per-user scoping.
+- **Blocked by:** slice 7.
+
+### Slice 10: Signals and timeline
+
+- **Stories:** 48 to 53.
+- **Includes:** `GET /signals` filtered by symbol, timeframe and decision, limited to the caller's subscriptions; `GET /signals/{id}/timeline`, with missing stages empty.
+- **Done when:** HTTP tests cover a full and a partial timeline, the decision filter, and unsubscribed markets hidden.
+- **Blocked by:** slices 5 and 7.
+
+### Slice 11: Exchange credentials
+
+- **Stories:** 27 to 30.
+- **Includes:**
+  - `GET`, `PUT` and `DELETE /settings/exchange-credentials`: secrets are write-only, and a read returns status only;
+  - the encryption key added to trading_api's config;
+  - write grant on the credentials table.
+- **Done when:** HTTP tests show secrets are never returned, and that a status read reports last used and last error. Balance sync picks up API-stored credentials on the next tick.
+- **Blocked by:** slice 3, and open decision 2.
+
+### Slice 12: Remove config seed values
+
+- **Stories:** none new.
+- **Includes:** removing symbols, timeframes, risk limits, starting cash and the bootstrap user Id from the bot's config, one release after slice 3.
+- **Done when:** the bot starts with no trading settings in config and trades only from the settings tables.
+- **Blocked by:** slices 3, 4 and 5 in production for one release.
 
 ## Testing Decisions
 
@@ -259,7 +365,7 @@ All routes are under `/trading-api/`, require a valid token, and are scoped to t
 
 - Real-money order execution. Trading stays paper only; credentials are used for balance journalling.
 - Changes to the Go auth service, its tokens or its user store.
-- A revocation list or Redis for trading_api.
+- A revocation list or Redis for trading_api, and any change to the WebAPI's token lifetimes.
 - Issuing or refreshing tokens in trading_api.
 - The trading UI pages themselves (only the client generation and proxy wiring are included).
 - Resetting a paper account or changing starting cash after creation.
