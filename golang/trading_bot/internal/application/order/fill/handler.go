@@ -2,12 +2,13 @@ package orderfill
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"trading_bot/internal/database/generated"
 	"trading_bot/internal/marketdata"
@@ -166,7 +167,8 @@ func (h *handler) fillInTx(ctx context.Context, order generated.GetOpenPaperOrde
 	}
 
 	if err := q.InsertPaperFill(ctx, generated.InsertPaperFillParams{
-		Id:           newUUID(),
+		Id:           uuid.NewString(),
+		UserId:       order.UserId,
 		CandidateId:  order.CandidateId,
 		PaperOrderId: order.Id,
 		Quantity:     order.Quantity,
@@ -194,7 +196,8 @@ func (h *handler) fillInTx(ctx context.Context, order generated.GetOpenPaperOrde
 
 func openLot(ctx context.Context, q *generated.Queries, order generated.GetOpenPaperOrdersRow, now time.Time) error {
 	if err := q.InsertPosition(ctx, generated.InsertPositionParams{
-		Id:            newUUID(),
+		Id:            uuid.NewString(),
+		UserId:        order.UserId,
 		CandidateId:   order.CandidateId,
 		PaperOrderId:  order.Id,
 		Symbol:        order.Symbol,
@@ -211,12 +214,13 @@ func openLot(ctx context.Context, q *generated.Queries, order generated.GetOpenP
 	return nil
 }
 
-// closeLots closes every open lot on the SELL's symbol at the SELL price. Each
-// lot's BUY order is claimed FILLED → CLOSED first, exactly like a manual close,
-// so a lot closed concurrently by POST /orders/{id}/close is skipped, not
-// closed twice.
+// closeLots closes every lot the seller holds open on the SELL's symbol at the
+// SELL price. Each lot's BUY order is claimed FILLED → CLOSED first, exactly
+// like a manual close, so a lot closed concurrently by a close request is
+// skipped, not closed twice.
 func closeLots(ctx context.Context, q *generated.Queries, sell generated.GetOpenPaperOrdersRow, now time.Time) ([]closedLot, error) {
-	lots, err := q.GetOpenLotsBySymbol(ctx, sell.Symbol)
+	// The seller's lots only: another user's longs are not theirs to sell.
+	lots, err := q.GetOpenLotsBySymbol(ctx, generated.GetOpenLotsBySymbolParams{UserId: sell.UserId, Symbol: sell.Symbol})
 	if err != nil {
 		return nil, fmt.Errorf("fetching open lots: %w", err)
 	}
@@ -235,7 +239,8 @@ func closeLots(ctx context.Context, q *generated.Queries, sell generated.GetOpen
 		grossPnL := (sell.FillPrice - lot.AvgEntryPrice) * lot.Quantity
 		netPnL := grossPnL // fees = 0 in Week 3–4
 		if err := q.InsertTradeOutcome(ctx, generated.InsertTradeOutcomeParams{
-			Id:               newUUID(),
+			Id:               uuid.NewString(),
+			UserId:           sell.UserId,
 			CandidateId:      lot.CandidateId,
 			PaperFillId:      lot.PaperFillId,
 			EntryPrice:       lot.AvgEntryPrice,
@@ -285,12 +290,4 @@ func baseAsset(symbol string) string {
 		}
 	}
 	return symbol
-}
-
-func newUUID() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,7 +17,7 @@ import (
 
 func runCreate(t *testing.T, db *sql.DB) {
 	t.Helper()
-	h := ordercreate.NewHandler(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := ordercreate.NewHandler(db, 15*time.Minute, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	_, err := h.Handle(context.Background(), ordercreate.Command{})
 	require.NoError(t, err)
 }

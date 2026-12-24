@@ -28,7 +28,8 @@ func TestMigration000003_BackfillsLotsOrderStatusAndOutcomes(t *testing.T) {
 	seedV2Lot(t, db, "closed", "BTCUSDT", 2, 100, now, true)
 	seedV2Lot(t, db, "open", "ETHUSDT", 3, 50, now, false)
 
-	require.NoError(t, tradingbotdb.Migrate(db))
+	// Stop at version 3: 000004 clears the single-user journal.
+	require.NoError(t, tradingbotdb.MigrateTo(db, 3))
 
 	type lot struct {
 		orderId  string
@@ -71,6 +72,27 @@ func TestMigration000003_BackfillsLotsOrderStatusAndOutcomes(t *testing.T) {
 		                       current_price, unrealized_pnl, created_at, updated_at)
 		VALUES ('pos-second', 'c-second', 'order-second', 'BTCUSDT', 'BTC', 1, 100, 100, 0, $1, $1)`, now)
 	assert.NoError(t, err)
+}
+
+// Migration 000004 makes the journal multi-user. Existing account rows have no
+// owner, so they are cleared; candidate trades are shared market data and stay.
+func TestMigration000004_ClearsAccountRowsButKeepsCandidates(t *testing.T) {
+	db := testutil.Postgres(t)
+	require.NoError(t, tradingbotdb.MigrateTo(db, 3))
+	t.Cleanup(func() { require.NoError(t, tradingbotdb.Migrate(db)) })
+
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	seedCandidate(t, db, "c-kept", "BTCUSDT", now)
+	seedDecisionAndOrder(t, db, "kept", "c-kept", "BTCUSDT", 1, 100, "OPEN", now)
+	exec(t, db, `INSERT INTO account_balances (id, asset, total, available, locked, updated_at)
+		VALUES ('bal-1', 'USDT', 10, 10, 0, $1)`, now)
+
+	require.NoError(t, tradingbotdb.Migrate(db))
+
+	assert.Equal(t, 1, testutil.CountRows(t, db, "candidate_trades"), "shared signals are kept")
+	for _, table := range []string{"portfolio_snapshots", "risk_contexts", "risk_decisions", "paper_orders", "account_balances"} {
+		assert.Equal(t, 0, testutil.CountRows(t, db, table), table)
+	}
 }
 
 // --- v2-shape seed helpers (raw SQL: the generated queries target the latest schema) ---

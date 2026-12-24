@@ -26,6 +26,11 @@ func priceSource(closePrice float64) testutil.StaticCandles {
 	}}}
 }
 
+// closeCmd closes an order as the default user.
+func closeCmd(paperOrderId string) orderclose.Command {
+	return orderclose.Command{PaperOrderId: paperOrderId, UserId: testutil.DefaultUserId}
+}
+
 func newHandler(db *sql.DB, exitPrice float64) interface {
 	Handle(context.Context, orderclose.Command) (orderclose.Result, error)
 } {
@@ -36,7 +41,7 @@ func TestHandle_BuyClosedAtProfit_WritesOutcomeAndClosesLot(t *testing.T) {
 	db := testutil.Postgres(t)
 	seed := testutil.SeedFilledBuy(t, db, "BTCUSDT", 2, 100)
 
-	result, err := newHandler(db, 110).Handle(context.Background(), orderclose.Command{PaperOrderId: seed.OrderId})
+	result, err := newHandler(db, 110).Handle(context.Background(), closeCmd(seed.OrderId))
 
 	require.NoError(t, err)
 	assert.InDelta(t, 20.0, result.NetPnL, 1e-9, "(110 - 100) × 2")
@@ -70,16 +75,31 @@ func TestHandle_BuyClosedAtLoss_NegativePnL(t *testing.T) {
 	db := testutil.Postgres(t)
 	seed := testutil.SeedFilledBuy(t, db, "BTCUSDT", 2, 100)
 
-	result, err := newHandler(db, 90).Handle(context.Background(), orderclose.Command{PaperOrderId: seed.OrderId})
+	result, err := newHandler(db, 90).Handle(context.Background(), closeCmd(seed.OrderId))
 
 	require.NoError(t, err)
 	assert.InDelta(t, -20.0, result.NetPnL, 1e-9)
 }
 
+// Another user's order looks exactly like one that does not exist.
+func TestHandle_AnotherUsersOrder_ReturnsErrOrderNotFoundAndLeavesItOpen(t *testing.T) {
+	db := testutil.Postgres(t)
+	seed := testutil.SeedFilledBuyForUser(t, db, "user-b", "BTCUSDT", 2, 100)
+
+	_, err := newHandler(db, 110).Handle(context.Background(),
+		closeCmd(seed.OrderId))
+
+	assert.True(t, errors.Is(err, orderclose.ErrOrderNotFound), "got %v", err)
+	assert.Equal(t, 0, testutil.CountRows(t, db, "trade_outcomes"))
+	var status string
+	require.NoError(t, db.QueryRow(`SELECT status FROM paper_orders WHERE id = $1`, seed.OrderId).Scan(&status))
+	assert.Equal(t, "FILLED", status)
+}
+
 func TestHandle_UnknownOrder_ReturnsErrOrderNotFound(t *testing.T) {
 	db := testutil.Postgres(t)
 
-	_, err := newHandler(db, 110).Handle(context.Background(), orderclose.Command{PaperOrderId: "does-not-exist"})
+	_, err := newHandler(db, 110).Handle(context.Background(), closeCmd("does-not-exist"))
 
 	assert.True(t, errors.Is(err, orderclose.ErrOrderNotFound), "got %v", err)
 	assert.Equal(t, 0, testutil.CountRows(t, db, "trade_outcomes"))
@@ -91,10 +111,10 @@ func TestHandle_CloseTwice_SecondReturnsErrOrderNotClosable(t *testing.T) {
 	seed := testutil.SeedFilledBuy(t, db, "BTCUSDT", 2, 100)
 	h := newHandler(db, 110)
 
-	_, err := h.Handle(context.Background(), orderclose.Command{PaperOrderId: seed.OrderId})
+	_, err := h.Handle(context.Background(), closeCmd(seed.OrderId))
 	require.NoError(t, err)
 
-	_, err = h.Handle(context.Background(), orderclose.Command{PaperOrderId: seed.OrderId})
+	_, err = h.Handle(context.Background(), closeCmd(seed.OrderId))
 
 	assert.True(t, errors.Is(err, orderclose.ErrOrderNotClosable), "got %v", err)
 	assert.Equal(t, 1, testutil.CountRows(t, db, "trade_outcomes"))
@@ -119,7 +139,7 @@ func TestHandle_ConcurrentCloses_ExactlyOneSucceeds(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, errs[i] = h.Handle(context.Background(), orderclose.Command{PaperOrderId: seed.OrderId})
+			_, errs[i] = h.Handle(context.Background(), closeCmd(seed.OrderId))
 		}()
 	}
 	wg.Wait()
@@ -144,7 +164,7 @@ func TestHandle_OpenOrder_ReturnsErrOrderNotClosable(t *testing.T) {
 		CandidateId: candidateId, RiskDecisionId: decisionId, Quantity: 2, FillPrice: 100,
 	})
 
-	_, err := newHandler(db, 110).Handle(context.Background(), orderclose.Command{PaperOrderId: orderId})
+	_, err := newHandler(db, 110).Handle(context.Background(), closeCmd(orderId))
 
 	assert.True(t, errors.Is(err, orderclose.ErrOrderNotClosable), "got %v", err)
 	assert.Equal(t, "OPEN", orderStatus(t, db, orderId))
@@ -160,7 +180,7 @@ func TestHandle_FilledSellOrder_ReturnsErrOrderNotClosable(t *testing.T) {
 		CandidateId: candidateId, RiskDecisionId: decisionId, Side: "SELL", Quantity: 2, FillPrice: 100, Status: "FILLED",
 	})
 
-	_, err := newHandler(db, 110).Handle(context.Background(), orderclose.Command{PaperOrderId: orderId})
+	_, err := newHandler(db, 110).Handle(context.Background(), closeCmd(orderId))
 
 	assert.True(t, errors.Is(err, orderclose.ErrOrderNotClosable), "got %v", err)
 	assert.Equal(t, 0, testutil.CountRows(t, db, "trade_outcomes"))
@@ -172,7 +192,7 @@ func TestHandle_TwoLotsOnSymbol_ClosingOneLeavesTheOtherOpen(t *testing.T) {
 	first := testutil.SeedFilledBuy(t, db, "BTCUSDT", 2, 100)
 	second := testutil.SeedFilledBuy(t, db, "BTCUSDT", 3, 105)
 
-	_, err := newHandler(db, 110).Handle(context.Background(), orderclose.Command{PaperOrderId: first.OrderId})
+	_, err := newHandler(db, 110).Handle(context.Background(), closeCmd(first.OrderId))
 	require.NoError(t, err)
 
 	assert.True(t, lotClosed(t, db, first.OrderId))
@@ -204,4 +224,35 @@ func lotClosed(t *testing.T, db *sql.DB, orderId string) bool {
 	var closedAt sql.NullTime
 	require.NoError(t, db.QueryRow(`SELECT closed_at FROM positions WHERE paper_order_id = $1`, orderId).Scan(&closedAt))
 	return closedAt.Valid
+}
+
+// A close made for a close request completes that request in the same
+// transaction, so the two can never disagree. A request that is no longer
+// pending cannot close the lot.
+func TestHandle_ForACloseRequest_CompletesItAtomically(t *testing.T) {
+	db := testutil.Postgres(t)
+	pending := testutil.SeedFilledBuy(t, db, "BTCUSDT", 2, 100)
+	pendingId := testutil.SeedCloseRequest(t, db, testutil.DefaultUserId, pending.OrderId)
+	settled := testutil.SeedFilledBuy(t, db, "ETHUSDT", 1, 100)
+	settledId := testutil.SeedCloseRequest(t, db, testutil.DefaultUserId, settled.OrderId)
+	_, err := db.Exec(`UPDATE close_requests SET status = 'FAILED' WHERE id = $1`, settledId)
+	require.NoError(t, err)
+	h := newHandler(db, 110)
+
+	_, err = h.Handle(context.Background(), orderclose.Command{
+		PaperOrderId: pending.OrderId, UserId: testutil.DefaultUserId, CloseRequestId: pendingId})
+	require.NoError(t, err)
+	_, err = h.Handle(context.Background(), orderclose.Command{
+		PaperOrderId: settled.OrderId, UserId: testutil.DefaultUserId, CloseRequestId: settledId})
+
+	var status string
+	var netPnl sql.NullFloat64
+	require.NoError(t, db.QueryRow(`SELECT status, net_pnl FROM close_requests WHERE id = $1`, pendingId).Scan(&status, &netPnl))
+	assert.Equal(t, "DONE", status)
+	assert.InDelta(t, 20.0, netPnl.Float64, 1e-9)
+
+	assert.True(t, errors.Is(err, orderclose.ErrCloseRequestNotPending), "got %v", err)
+	require.NoError(t, db.QueryRow(`SELECT status FROM paper_orders WHERE id = $1`, settled.OrderId).Scan(&status))
+	assert.Equal(t, "FILLED", status, "the close rolled back with the request")
+	assert.Equal(t, 1, testutil.CountRows(t, db, "trade_outcomes"))
 }

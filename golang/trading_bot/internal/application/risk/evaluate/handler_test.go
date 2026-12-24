@@ -28,8 +28,8 @@ func newHandler(t *testing.T) (riskevaluateHandler, *testDB) {
 func newHandlerWithCash(t *testing.T, cash float64) (riskevaluateHandler, *testDB) {
 	t.Helper()
 	db := testutil.Postgres(t)
-	h := riskevaluate.NewHandler(db, riskevaluate.NewHardRiskGate(), riskevaluate.DefaultLimits(), cash,
-		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	testutil.SeedAccount(t, db, testutil.AccountSeed{StartingCash: cash})
+	h := riskevaluate.NewHandler(db, riskevaluate.NewHardRiskGate(), 15*time.Minute, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return h, &testDB{t: t, db: db}
 }
 
@@ -37,7 +37,7 @@ func TestHandle_Approve_JournalsSnapshotContextAndDecision(t *testing.T) {
 	h, tdb := newHandler(t)
 	candidateId := testutil.SeedCandidate(t, tdb.db, testutil.CandidateSeed{Side: "BUY"})
 
-	result, err := h.Handle(context.Background(), riskevaluate.Command{TradeId: candidateId})
+	result, err := h.Handle(context.Background(), evaluateCmd(candidateId))
 
 	require.NoError(t, err)
 	assert.Equal(t, riskevaluate.DecisionApprove, result.Decision)
@@ -56,7 +56,7 @@ func TestHandle_Reject_DecisionIsStillJournalled(t *testing.T) {
 	h, tdb := newHandlerWithCash(t, 100) // below the 500 USDT order size
 	candidateId := testutil.SeedCandidate(t, tdb.db, testutil.CandidateSeed{Side: "BUY"})
 
-	result, err := h.Handle(context.Background(), riskevaluate.Command{TradeId: candidateId})
+	result, err := h.Handle(context.Background(), evaluateCmd(candidateId))
 
 	require.NoError(t, err)
 	assert.Equal(t, riskevaluate.DecisionReject, result.Decision)
@@ -70,7 +70,7 @@ func TestHandle_Reject_DecisionIsStillJournalled(t *testing.T) {
 func TestHandle_UnknownCandidate_ReturnsError(t *testing.T) {
 	h, tdb := newHandler(t)
 
-	_, err := h.Handle(context.Background(), riskevaluate.Command{TradeId: "does-not-exist"})
+	_, err := h.Handle(context.Background(), evaluateCmd("does-not-exist"))
 
 	assert.Error(t, err)
 	assert.Equal(t, 0, testutil.CountRows(t, tdb.db, "risk_decisions"))
@@ -84,7 +84,7 @@ func TestHandle_OpenBuyOrdersCountTowardsMaxOpenPositions(t *testing.T) {
 	}
 	candidateId := testutil.SeedCandidate(t, tdb.db, testutil.CandidateSeed{Symbol: "DOTUSDT", Side: "BUY"})
 
-	result, err := h.Handle(context.Background(), riskevaluate.Command{TradeId: candidateId})
+	result, err := h.Handle(context.Background(), evaluateCmd(candidateId))
 
 	require.NoError(t, err)
 	assert.Equal(t, riskevaluate.DecisionReject, result.Decision)
@@ -99,7 +99,7 @@ func TestHandle_OpenBuyNotionalCountsTowardsSymbolExposure(t *testing.T) {
 	}
 	candidateId := testutil.SeedCandidate(t, tdb.db, testutil.CandidateSeed{Symbol: "BTCUSDT", Side: "BUY"})
 
-	_, err := h.Handle(context.Background(), riskevaluate.Command{TradeId: candidateId})
+	_, err := h.Handle(context.Background(), evaluateCmd(candidateId))
 
 	require.NoError(t, err)
 	_, reasons, _ := tdb.decisionFor(candidateId)
@@ -114,7 +114,7 @@ func TestHandle_SnapshotUsesPaperCashLedger(t *testing.T) {
 	testutil.SeedOpenBuy(t, tdb.db, "SOLUSDT", 5, 100)            // OPEN BUY, notional 500
 	candidateId := testutil.SeedCandidate(t, tdb.db, testutil.CandidateSeed{Symbol: "XRPUSDT", Side: "BUY"})
 
-	_, err := h.Handle(context.Background(), riskevaluate.Command{TradeId: candidateId})
+	_, err := h.Handle(context.Background(), evaluateCmd(candidateId))
 	require.NoError(t, err)
 
 	var equity, cash, exposure float64
@@ -135,9 +135,9 @@ func TestHandle_EvaluateTwice_ReturnsTheSameDecision(t *testing.T) {
 	h, tdb := newHandler(t)
 	candidateId := testutil.SeedCandidate(t, tdb.db, testutil.CandidateSeed{Side: "BUY"})
 
-	first, err := h.Handle(context.Background(), riskevaluate.Command{TradeId: candidateId})
+	first, err := h.Handle(context.Background(), evaluateCmd(candidateId))
 	require.NoError(t, err)
-	second, err := h.Handle(context.Background(), riskevaluate.Command{TradeId: candidateId})
+	second, err := h.Handle(context.Background(), evaluateCmd(candidateId))
 	require.NoError(t, err)
 
 	assert.Equal(t, first, second)
@@ -170,7 +170,7 @@ func TestHandle_ConcurrentEvaluationsAtPositionLimit_ApproveOnlyTheFreeSlot(t *t
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results[i], errs[i] = h.Handle(context.Background(), riskevaluate.Command{TradeId: candidates[i]})
+			results[i], errs[i] = h.Handle(context.Background(), evaluateCmd(candidates[i]))
 		}()
 	}
 	wg.Wait()
@@ -189,7 +189,7 @@ func TestHandle_SellWithoutOpenLots_RejectsNoPositionToSell(t *testing.T) {
 	h, tdb := newHandler(t)
 	candidateId := testutil.SeedCandidate(t, tdb.db, testutil.CandidateSeed{Side: "SELL"})
 
-	result, err := h.Handle(context.Background(), riskevaluate.Command{TradeId: candidateId})
+	result, err := h.Handle(context.Background(), evaluateCmd(candidateId))
 
 	require.NoError(t, err)
 	assert.Equal(t, riskevaluate.DecisionReject, result.Decision)
@@ -203,9 +203,9 @@ func TestHandle_SecondSellBeforeFirstOrders_RejectsSellAlreadyPending(t *testing
 	first := testutil.SeedCandidate(t, tdb.db, testutil.CandidateSeed{Side: "SELL", EntryPrice: 110})
 	second := testutil.SeedCandidate(t, tdb.db, testutil.CandidateSeed{Side: "SELL", EntryPrice: 111})
 
-	firstResult, err := h.Handle(context.Background(), riskevaluate.Command{TradeId: first})
+	firstResult, err := h.Handle(context.Background(), evaluateCmd(first))
 	require.NoError(t, err)
-	secondResult, err := h.Handle(context.Background(), riskevaluate.Command{TradeId: second})
+	secondResult, err := h.Handle(context.Background(), evaluateCmd(second))
 	require.NoError(t, err)
 
 	assert.Equal(t, riskevaluate.DecisionApprove, firstResult.Decision)
@@ -217,6 +217,11 @@ func TestHandle_SecondSellBeforeFirstOrders_RejectsSellAlreadyPending(t *testing
 }
 
 // --- helpers ---
+
+// evaluateCmd evaluates a candidate for the default user.
+func evaluateCmd(candidateId string) riskevaluate.Command {
+	return riskevaluate.Command{TradeId: candidateId, UserId: testutil.DefaultUserId}
+}
 
 type riskevaluateHandler interface {
 	Handle(context.Context, riskevaluate.Command) (riskevaluate.Result, error)

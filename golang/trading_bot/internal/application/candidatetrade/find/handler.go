@@ -2,13 +2,13 @@ package findcandidatetrade
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 
@@ -123,7 +123,7 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
 		return Result{}, nil // in-memory duplicate within this process run
 	}
 
-	id := newUUID()
+	id := uuid.NewString()
 	now := time.Now().UTC()
 
 	result, err := h.inserter.InsertCandidateTrade(ctx, generated.InsertCandidateTradeParams{
@@ -194,12 +194,4 @@ func (h *handler) release(key string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	delete(h.seen, key)
-}
-
-func newUUID() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	b[6] = (b[6] & 0x0f) | 0x40 // version 4
-	b[8] = (b[8] & 0x3f) | 0x80 // variant bits
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }

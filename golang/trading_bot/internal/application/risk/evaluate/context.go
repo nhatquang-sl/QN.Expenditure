@@ -1,6 +1,11 @@
 package riskevaluate
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+
+	"trading_bot/internal/database/generated"
+)
 
 // RiskLimits holds all configurable risk thresholds.
 type RiskLimits struct {
@@ -21,6 +26,22 @@ func (l RiskLimits) Validate() error {
 			l.OrderSizeUsdt, l.MinOrderSizeUsdt)
 	}
 	return nil
+}
+
+// InsertParams maps the limits onto a risk_limits row for userId. Every writer
+// of risk_limits goes through it, so a new limit is added in one place.
+func (l RiskLimits) InsertParams(userId string, updatedAt time.Time) generated.InsertRiskLimitsParams {
+	return generated.InsertRiskLimitsParams{
+		UserId:                   userId,
+		MaxDailyLossUsdt:         l.MaxDailyLossUsdt,
+		MaxPortfolioExposureUsdt: l.MaxPortfolioExposureUsdt,
+		MaxSymbolExposureUsdt:    l.MaxSymbolExposureUsdt,
+		MaxOpenPositions:         int32(l.MaxOpenPositions),
+		MaxConsecutiveLosses:     int32(l.MaxConsecutiveLosses),
+		MinOrderSizeUsdt:         l.MinOrderSizeUsdt,
+		OrderSizeUsdt:            l.OrderSizeUsdt,
+		UpdatedAt:                updatedAt,
+	}
 }
 
 // DefaultLimits returns the default risk thresholds.

@@ -2,45 +2,50 @@ package ordercreate
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"log/slog"
 	"time"
+
+	"github.com/google/uuid"
 
 	"trading_bot/internal/database/generated"
 
 	app "qn.expenditure/shared/app"
 )
 
-// Command is empty — this handler operates on all approved decisions without orders.
+// Command is empty: this handler operates on all approved decisions without orders.
 type Command struct{}
 
-// Result is empty — creation is a side effect.
+// Result is empty: creation is a side effect.
 type Result struct{}
 
 type handler struct {
-	db      *sql.DB
-	queries *generated.Queries
-	logger  *slog.Logger
+	db             *sql.DB
+	queries        *generated.Queries
+	approvalExpiry time.Duration
+	logger         *slog.Logger
 }
 
 // NewHandler returns a Handler that creates OPEN paper orders for every approved
 // risk decision that does not yet have a corresponding paper order.
 //
-// BUY quantity = PositionSize / EntryPrice. SELL quantity = every open lot on
-// the symbol, since a SELL closes all open longs.
-func NewHandler(db *sql.DB, logger *slog.Logger) app.Handler[Command, Result] {
-	return &handler{db: db, queries: generated.New(db), logger: logger}
+// BUY quantity = PositionSize / EntryPrice. SELL quantity = every open lot the
+// user holds on the symbol, since a SELL closes all their open longs.
+//
+// Only users with trading enabled get orders, and an approval whose candidate is
+// older than approvalExpiry has expired: its signal is stale.
+func NewHandler(db *sql.DB, approvalExpiry time.Duration, logger *slog.Logger) app.Handler[Command, Result] {
+	return &handler{db: db, queries: generated.New(db), approvalExpiry: approvalExpiry, logger: logger}
 }
 
 func (h *handler) Handle(ctx context.Context, _ Command) (Result, error) {
-	rows, err := h.queries.GetApprovedDecisionsWithoutOrder(ctx)
+	now := time.Now().UTC()
+	rows, err := h.queries.GetApprovedDecisionsWithoutOrder(ctx, now.Add(-h.approvalExpiry))
 	if err != nil {
 		return Result{}, fmt.Errorf("order/create: querying approved decisions: %w", err)
 	}
 
-	now := time.Now().UTC()
 	for _, row := range rows {
 		quantity, err := h.orderQuantity(ctx, row)
 		if err != nil {
@@ -54,9 +59,10 @@ func (h *handler) Handle(ctx context.Context, _ Command) (Result, error) {
 			)
 			continue
 		}
-		orderId := newUUID()
+		orderId := uuid.NewString()
 		if err := h.queries.InsertPaperOrder(ctx, generated.InsertPaperOrderParams{
 			Id:             orderId,
+			UserId:         row.UserId,
 			CandidateId:    row.CandidateId,
 			RiskDecisionId: row.Id,
 			Symbol:         row.Symbol,
@@ -86,7 +92,7 @@ func (h *handler) orderQuantity(ctx context.Context, row generated.GetApprovedDe
 	if row.Side != "SELL" {
 		return row.PositionSize / row.EntryPrice, nil
 	}
-	lots, err := h.queries.GetOpenLotsBySymbol(ctx, row.Symbol)
+	lots, err := h.queries.GetOpenLotsBySymbol(ctx, generated.GetOpenLotsBySymbolParams{UserId: row.UserId, Symbol: row.Symbol})
 	if err != nil {
 		return 0, fmt.Errorf("fetching open lots for %s: %w", row.Symbol, err)
 	}
@@ -95,12 +101,4 @@ func (h *handler) orderQuantity(ctx context.Context, row generated.GetApprovedDe
 		quantity += lot.Quantity
 	}
 	return quantity, nil
-}
-
-func newUUID() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }

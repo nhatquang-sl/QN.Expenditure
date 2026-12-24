@@ -2,12 +2,13 @@ package orderclose
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"time"
+
+	"github.com/google/uuid"
 
 	"trading_bot/internal/database/generated"
 	"trading_bot/internal/marketdata"
@@ -15,9 +16,13 @@ import (
 	app "qn.expenditure/shared/app"
 )
 
-// Command carries the Id of a FILLED paper order to close.
+// Command carries the Id of a FILLED paper order to close and the user asking.
+// CloseRequestId, when set, is the close request this close fulfils: it is
+// marked DONE in the same transaction.
 type Command struct {
-	PaperOrderId string
+	PaperOrderId   string
+	UserId         string
+	CloseRequestId string
 }
 
 // Result reports the net PnL of the closed trade.
@@ -26,16 +31,20 @@ type Result struct {
 }
 
 var (
-	// ErrOrderNotFound means no paper order has the given Id (HTTP 404).
+	// ErrOrderNotFound means the user has no paper order with the given Id: it
+	// does not exist or belongs to someone else, and the two look the same.
 	ErrOrderNotFound = errors.New("paper order not found")
 	// ErrOrderNotClosable means the order exists but is not a FILLED BUY: it is
-	// still OPEN, already CLOSED, or a SELL (HTTP 409).
+	// still OPEN, already CLOSED, or a SELL.
 	ErrOrderNotClosable = errors.New("paper order is not closable")
+	// ErrCloseRequestNotPending means the close request was already settled, so
+	// the close was rolled back.
+	ErrCloseRequestNotPending = errors.New("close request is not pending")
 )
 
 const closeCandleTimeframe = "15min"
 
-// closeReasonManual marks an outcome closed through POST /orders/{id}/close.
+// closeReasonManual marks an outcome closed at the user's request.
 const closeReasonManual = "MANUAL"
 
 // CandleSource supplies closed candles, oldest-first. Satisfied by *kucoin.Service.
@@ -59,7 +68,7 @@ func NewHandler(db *sql.DB, candles CandleSource, logger *slog.Logger) app.Handl
 
 func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
 	// 1. Fetch the order; fail fast before the network call if it cannot be closed.
-	order, err := h.queries.GetPaperOrder(ctx, cmd.PaperOrderId)
+	order, err := h.queries.GetPaperOrder(ctx, generated.GetPaperOrderParams{Id: cmd.PaperOrderId, UserId: cmd.UserId})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Result{}, fmt.Errorf("order/close: %s: %w", cmd.PaperOrderId, ErrOrderNotFound)
 	}
@@ -88,17 +97,10 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
 	if len(candles) == 0 {
 		return Result{}, fmt.Errorf("order/close: no candles returned for %s", order.Symbol)
 	}
-	exitPrice := candles[len(candles)-1].Close
+	ex := newExit(fill, candles[len(candles)-1].Close, time.Now().UTC())
 
-	// 4. Compute PnL.
-	entryPrice := fill.Price
-	quantity := fill.Quantity
-	grossPnL := (exitPrice - entryPrice) * quantity // long only
-	netPnL := grossPnL                              // fees = 0 in Week 3–4
-
-	// 5. Claim, journal and close atomically.
-	now := time.Now().UTC()
-	if err := h.closeInTx(ctx, order, fill, exitPrice, grossPnL, netPnL, now); err != nil {
+	// 4. Claim, journal and close atomically.
+	if err := h.closeInTx(ctx, cmd.CloseRequestId, order, fill, ex); err != nil {
 		return Result{}, err
 	}
 
@@ -108,23 +110,37 @@ func (h *handler) Handle(ctx context.Context, cmd Command) (Result, error) {
 		slog.String("symbol", order.Symbol),
 		slog.String("side", order.Side),
 		slog.String("close_reason", closeReasonManual),
-		slog.Float64("entry_price", entryPrice),
-		slog.Float64("exit_price", exitPrice),
-		slog.Float64("net_pnl", netPnL),
+		slog.Float64("entry_price", fill.Price),
+		slog.Float64("exit_price", ex.price),
+		slog.Float64("net_pnl", ex.netPnL),
 	)
 
-	return Result{NetPnL: netPnL}, nil
+	return Result{NetPnL: ex.netPnL}, nil
 }
 
-// closeInTx moves the order FILLED → CLOSED, inserts the outcome and closes the
-// lot in one transaction. The conditional claim serialises concurrent closes:
-// only one caller affects the row, every other caller gets ErrOrderNotClosable.
+// exit is the price a lot closes at, the PnL it realises and when.
+type exit struct {
+	price    float64
+	grossPnL float64
+	netPnL   float64
+	at       time.Time
+}
+
+func newExit(fill generated.GetPaperFillByOrderIdRow, price float64, at time.Time) exit {
+	gross := (price - fill.Price) * fill.Quantity // long only
+	return exit{price: price, grossPnL: gross, netPnL: gross /* fees = 0 in Week 3–4 */, at: at}
+}
+
+// closeInTx moves the order FILLED → CLOSED, inserts the outcome, closes the lot
+// and completes the close request (if any) in one transaction. The conditional
+// claim serialises concurrent closes: only one caller affects the row, every
+// other caller gets ErrOrderNotClosable.
 func (h *handler) closeInTx(
 	ctx context.Context,
+	closeRequestId string,
 	order generated.PaperOrder,
-	fill generated.PaperFill,
-	exitPrice, grossPnL, netPnL float64,
-	now time.Time,
+	fill generated.GetPaperFillByOrderIdRow,
+	ex exit,
 ) error {
 	tx, err := h.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -133,7 +149,7 @@ func (h *handler) closeInTx(
 	defer tx.Rollback() //nolint:errcheck // no-op after Commit
 	q := h.queries.WithTx(tx)
 
-	claimed, err := q.ClaimFilledOrder(ctx, generated.ClaimFilledOrderParams{Id: order.Id, UpdatedAt: now})
+	claimed, err := q.ClaimFilledOrder(ctx, generated.ClaimFilledOrderParams{Id: order.Id, UpdatedAt: ex.at})
 	if err != nil {
 		return fmt.Errorf("order/close: claiming order %s: %w", order.Id, err)
 	}
@@ -142,15 +158,16 @@ func (h *handler) closeInTx(
 	}
 
 	if err := q.InsertTradeOutcome(ctx, generated.InsertTradeOutcomeParams{
-		Id:          newUUID(),
+		Id:          uuid.NewString(),
+		UserId:      order.UserId,
 		CandidateId: order.CandidateId,
 		PaperFillId: fill.Id,
 		EntryPrice:  fill.Price,
-		ExitPrice:   exitPrice,
+		ExitPrice:   ex.price,
 		Quantity:    fill.Quantity,
-		GrossPnl:    grossPnL,
-		NetPnl:      netPnL,
-		ClosedAt:    now,
+		GrossPnl:    ex.grossPnL,
+		NetPnl:      ex.netPnL,
+		ClosedAt:    ex.at,
 		CloseReason: closeReasonManual,
 	}); err != nil {
 		return fmt.Errorf("order/close: inserting trade outcome: %w", err)
@@ -158,21 +175,27 @@ func (h *handler) closeInTx(
 
 	if err := q.ClosePositionByOrderId(ctx, generated.ClosePositionByOrderIdParams{
 		PaperOrderId: order.Id,
-		ClosedAt:     now,
+		ClosedAt:     ex.at,
 	}); err != nil {
 		return fmt.Errorf("order/close: closing position for order %s: %w", order.Id, err)
+	}
+
+	if closeRequestId != "" {
+		completed, err := q.CompleteCloseRequest(ctx, generated.CompleteCloseRequestParams{
+			Id:          closeRequestId,
+			NetPnl:      sql.NullFloat64{Float64: ex.netPnL, Valid: true},
+			ProcessedAt: sql.NullTime{Time: ex.at, Valid: true},
+		})
+		if err != nil {
+			return fmt.Errorf("order/close: completing close request %s: %w", closeRequestId, err)
+		}
+		if completed == 0 {
+			return fmt.Errorf("order/close: close request %s: %w", closeRequestId, ErrCloseRequestNotPending)
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("order/close: committing: %w", err)
 	}
 	return nil
-}
-
-func newUUID() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }

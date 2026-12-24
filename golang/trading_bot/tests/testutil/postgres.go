@@ -86,10 +86,11 @@ func startPostgres(ctx context.Context) (*postgres.PostgresContainer, *sql.DB, e
 }
 
 // ResetTables empties every trading_bot table. Call at the start of each test.
-// Every journal table references candidate_trades, so CASCADE clears them all.
+// Every journal and settings table references candidate_trades or
+// trading_accounts, so CASCADE clears them all.
 func ResetTables(t *testing.T, db *sql.DB) {
 	t.Helper()
-	if _, err := db.Exec(`TRUNCATE candidate_trades, account_balances CASCADE`); err != nil {
+	if _, err := db.Exec(`TRUNCATE candidate_trades, account_balances, trading_accounts CASCADE`); err != nil {
 		t.Fatalf("resetting tables: %v", err)
 	}
 }

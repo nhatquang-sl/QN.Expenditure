@@ -20,12 +20,20 @@ type AppConfig struct {
 	KuCoin     kucoin.Config `json:"KuCoinConfig"`
 	RiskLimits riskevaluate.RiskLimits
 	TradingBot struct {
-		Symbols             []string
-		Timeframes          []string
-		PollIntervalSeconds int
-		APIPort             int
-		// PaperStartingCashUsdt seeds the virtual paper cash ledger.
+		// BootstrapUserId, when set, gets a trading account on startup if it has
+		// none, seeded from Symbols × Timeframes, RiskLimits and
+		// PaperStartingCashUsdt. These are seed values only: once the account
+		// exists its settings live in the database.
+		BootstrapUserId       string
+		Symbols               []string
+		Timeframes            []string
 		PaperStartingCashUsdt float64
+		// CredentialsKey (base64, 32 bytes) encrypts users' exchange credentials;
+		// set it with TRADING_CREDENTIALS_KEY, never in a committed file.
+		// CredentialsKeyVersion is stored with every sealed value (default 1).
+		CredentialsKey        string
+		CredentialsKeyVersion int
+		PollIntervalSeconds   int
 		// CandidateMaxAgeMinutes bounds how old a candidate without a decision
 		// may be for the retry sweep to still evaluate it.
 		CandidateMaxAgeMinutes int
@@ -56,6 +64,12 @@ func LoadJSONConfig() AppConfig {
 		if v := os.Getenv("PG_TRADING_CONNECTION"); v != "" {
 			cfg.ConnectionStrings.PGTrading = v
 		}
+		if v := os.Getenv("TRADING_CREDENTIALS_KEY"); v != "" {
+			cfg.TradingBot.CredentialsKey = v
+		}
+		if cfg.TradingBot.CredentialsKeyVersion == 0 {
+			cfg.TradingBot.CredentialsKeyVersion = 1
+		}
 		if len(cfg.TradingBot.Symbols) == 0 {
 			cfg.TradingBot.Symbols = []string{"BTCUSDT"}
 		}
@@ -64,9 +78,6 @@ func LoadJSONConfig() AppConfig {
 		}
 		if cfg.TradingBot.PollIntervalSeconds == 0 {
 			cfg.TradingBot.PollIntervalSeconds = 300
-		}
-		if cfg.TradingBot.APIPort == 0 {
-			cfg.TradingBot.APIPort = 8080
 		}
 		if cfg.TradingBot.Indicator.RSIPeriod == 0 {
 			cfg.TradingBot.Indicator.RSIPeriod = 14
