@@ -7,5 +7,6 @@ use (
 	./email_worker
 	./emaildb
 	./shared
+	./trading_api
 	./trading_bot
 )

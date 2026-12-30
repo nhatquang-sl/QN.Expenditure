@@ -42,8 +42,6 @@ golang/auth/
 │   ├── middleware/
 │   │   ├── auth.go                              # JWT validation + Redis revocation check
 │   │   └── recover.go                           # Global panic recovery (delegates to shared/httpx)
-│   ├── respond/
-│   │   └── response.go                          # JSON(status, result, err) — used in every handler
 │   └── controller_tests/
 │       ├── main_test.go                         # TestMain: testcontainers (Postgres, Redis, RabbitMQ) + newTestHandler()
 │       ├── register_test.go
@@ -136,7 +134,7 @@ golang/auth/
 Everything HTTP-related lives exclusively in `cmd/`:
 - `cmd/controllers/` — route registration, JSON decoding, calling handlers, JSON encoding, cookie setting
 - `cmd/middleware/` — HTTP middleware (`Recover`, `Auth`)
-- `cmd/respond/` — writing HTTP responses
+- responses are written with `httpx.Result` from `qn.expenditure/shared/httpx`
 - `cmd/main.go` — wiring and server startup
 
 Application handlers in `internal/application/` receive and return plain Go types only. They have no knowledge of HTTP requests, responses, status codes, or cookies. The `cmd` layer is entirely responsible for translating between HTTP and the application layer.
@@ -179,14 +177,14 @@ Currently used by `get_profile` (cache key: `profile:<userId>`). Logs cache hit/
 Controllers receive `*http.ServeMux` in their constructor and self-register their routes. They:
 1. Decode the JSON request body (or read cookies for token endpoints)
 2. Call the application handler
-3. Write the response via `respond.NewResponse(w, logger).JSON(status, result, err)`
+3. Write the response via `httpx.Result(w, r, logger, status, result, err)`
 
 Nothing from `net/http` leaks into `internal/application/`.
 
 ### `cmd/middleware/` — HTTP middleware
 
 - `Recover(logger, next)` — wraps the entire mux globally. Catches panics, logs them, and writes a JSON error response.
-- `Auth(jwtService, redisService, logger)` — applied per-route inside controllers. Reads the `accessToken` cookie, validates it, checks Redis for revocation, stores `*shared.UserClaims` in context via `UserFromContext()`, or writes `401` and returns.
+- `Auth(jwtService, redisService)` — applied per-route inside controllers. Reads the `accessToken` cookie, validates it, checks Redis for revocation, stores `*shared.UserClaims` in context via `UserFromContext()`, or writes `401` and returns.
 
 ---
 
@@ -329,21 +327,21 @@ These override the JSON config file values:
 ## Error Handling
 
 ### Application → controller path (normal flow)
-Application handlers return typed errors. Controllers pass them through to `respond.JSON`, which maps them to HTTP responses:
+Application handlers return typed errors. Controllers pass them through to `httpx.Result`, which maps them to HTTP responses:
 
 | Error type | HTTP status | Body |
 |---|---|---|
 | `*apperror.AppError` | `e.Code` (400/401/404/409) | `{"message": "..."}` |
 | `*apperror.ValidationError` | 422 | `[{"name":"field","errors":["msg"]}]` |
-| any other `error` | 500 | `{"message": "Internal Server Error"}` |
+| any other `error` | 500 | `{"message": "Internal Server Error"}`; the cause is logged via `httpx.Unexpected` with the request context |
 | `nil` | caller's `status` arg | encoded `result` |
 
-### `respond.NewResponse(w, logger).JSON(status, result, err)`
-The three-arg form is used everywhere. When `err != nil`, the `status` argument is ignored — the error drives the response. Never call `WriteHeader` or set headers directly in controllers.
+### `httpx.Result(w, r, logger, status, result, err)`
+Used to write a handler's result (shared with other services in `shared/httpx/response.go`). When the controller or middleware decides the failure itself (missing cookie, bad body), call the named helper instead: `httpx.Unauthorized(w, "missing access token")`, `httpx.BadRequest(w, "invalid request body")`. When `err != nil`, the `status` argument is ignored — the error drives the response. Never call `WriteHeader` or set headers directly in controllers.
 
 ```go
 result, err := c.login.Handle(r.Context(), cmd)
-respond.NewResponse(w, c.logger).JSON(http.StatusOK, result, err)
+httpx.Result(w, r, c.logger, http.StatusOK, result, err)
 ```
 
 ### Decode errors (bad JSON body)
@@ -351,7 +349,7 @@ Controllers handle these directly — write the response and return. Do **not** 
 
 ```go
 if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
-    respond.NewResponse(w, c.logger).JSON(http.StatusBadRequest, nil, apperror.NewBadRequest("invalid request body"))
+    httpx.BadRequest(w, "invalid request body")
     return
 }
 ```
@@ -428,7 +426,7 @@ Shared helpers:
 
 | File | Why read it first |
 |---|---|
-| `cmd/respond/response.go` | `JSON(status, result, err)` — the one method used in every controller |
+| `../shared/httpx/response.go` | `Result(w, r, logger, status, result, err)`, the one call used in every controller |
 | `internal/application/app_validator.go` | `Handler[C,R]` interface and `Validator[C,R]` wrapper |
 | `internal/application/app_cacher.go` | `Cacher[C,R]` Redis caching wrapper |
 | `internal/application/shared/jwt.go` | `JwtService` interface, `UserClaims`, `TokenPair` |

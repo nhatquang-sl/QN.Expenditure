@@ -4,10 +4,10 @@ import (
 	"log/slog"
 	"net/http"
 
-	"auth/cmd/respond"
 	"auth/internal/application/health"
 
 	. "qn.expenditure/shared/app"
+	"qn.expenditure/shared/httpx"
 )
 
 type HealthController struct {
@@ -22,5 +22,5 @@ func NewHealthController(mux *http.ServeMux, logger *slog.Logger) {
 
 func (c *HealthController) handle(w http.ResponseWriter, r *http.Request) {
 	result, err := c.handler.Handle(r.Context(), health.Command{})
-	respond.NewResponse(w, c.logger).JSON(http.StatusOK, result, err)
+	httpx.Result(w, r, c.logger, http.StatusOK, result, err)
 }

@@ -300,10 +300,16 @@ Postgres max_connections = number_of_services × SetMaxOpenConns + headroom
 Current values: `SetMaxOpenConns=25` per service, `max_connections=200` in docker-compose.
 
 **When adding a new Go service:**
-1. Count total services that call `OpenPostgres` (currently: `goauthapi`, `go-auth-bot`, `go-email-consumer`, `go-email-worker`)
+1. Count total services that call `OpenPostgres` (currently: `goauthapi`, `go-auth-bot`, `go-email-consumer`, `go-email-worker`, `go-trading-bot`, `go-trading-api`)
 2. Verify: `new_total × 25 ≤ max_connections - 10` (keep at least 10 for headroom/superuser)
 3. If the budget is exceeded, raise `max_connections` in `credentials/qex/docker-compose.yml` under `qex.postgres → command: postgres -c max_connections=N`
 4. Update the comment in that file with the new service count
+
+## Diagrams in Docs
+
+- **Mermaid** for flow, sequence, context and pipeline diagrams in docs people read on GitHub (specs, READMEs): GitHub renders it natively.
+- **PlantUML** for class and data-model diagrams where layout precision matters more than GitHub rendering.
+- In CLAUDE.md files read mainly by agents and in terminals, plain-text diagrams are fine.
 
 ## Anti-Patterns to Avoid
 

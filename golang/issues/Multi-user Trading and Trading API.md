@@ -138,6 +138,72 @@ Make the trading platform multi-user and add a separate service, **trading_api**
 
 ## Implementation Decisions
 
+### Architecture
+
+The target shape once all slices ship. trading_api never trades: it writes settings and close requests, and the bot acts on them on its next tick.
+
+```mermaid
+flowchart LR
+    browser["Browser<br/>React web app"]
+    webapi[".NET WebAPI<br/>sole token issuer"]
+    nginx["nginx<br/>strips /trading-api<br/>sets X-Real-IP, X-Request-Id<br/>blanks Authorization"]
+    api["go-trading-api<br/>no host port"]
+    bot["go-trading-bot<br/>owns schema and migrations"]
+    db[("Postgres<br/>trading database")]
+    kucoin["KuCoin"]
+
+    browser -- "login, refresh" --> webapi
+    webapi -- "accessToken cookie<br/>HS256, shared Jwt config" --> browser
+    browser -- "/trading-api/... with cookie" --> nginx
+    nginx -- "Docker network" --> api
+    api -- "read journal<br/>write settings, insert close requests<br/>trading_api role" --> db
+    bot -- "migrations, journal writes<br/>reads settings and close requests" --> db
+    bot -- "candles, per-user balances" --> kucoin
+```
+
+Every request passes through one stack, built by a single constructor that production and the controller tests share (and, from slice 2.1, the OpenAPI generator), so tests exercise the production wiring:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant N as nginx
+    participant L as Request log
+    participant A as RequireUser
+    participant C as Controller
+    participant H as Handler
+    participant D as Postgres
+
+    B->>N: GET /trading-api/settings/account (accessToken cookie)
+    N->>L: GET /settings/account + X-Request-Id, X-Real-IP
+    L->>A: route matched
+    alt missing or invalid token
+        A-->>B: 401 {"message": "Unauthorized"}
+    else type NEED_ACTIVATE
+        A-->>B: 403 {"message": "email not confirmed"}
+    else valid
+        A->>C: user Id from the "id" claim, in context
+        C->>H: Command{UserId}
+        H->>D: query filtered by user_id
+        D-->>H: rows
+        H-->>C: Result or domain error
+        C-->>B: 200 JSON, or 404 / 409 / 500 as {"message"}
+    end
+    Note over L: logs method, path, status, duration,<br/>request Id, client IP, user Id.<br/>Never cookies, headers or query strings.
+```
+
+From slice 2.1, the Go operations are the source of truth for the web app's client:
+
+```mermaid
+flowchart LR
+    ops["Huma operations"] --> gen["OpenAPI generator<br/>builds routes, no database"]
+    gen --> spec["openapi.json<br/>OpenAPI 3.0.3, committed"]
+    spec --> drift{{"drift test<br/>fails when stale"}}
+    spec --> nswag["NSwag<br/>gen-trading-api-client"]
+    nswag --> client["generated TypeScript client<br/>shared axios instance"]
+    client --> hooks["React Query hooks"]
+```
+
 ### Data model
 
 - **Market layer vs account layer.** Candidate trades have no user. Portfolio snapshots, risk contexts, risk decisions, paper orders, paper fills, positions (lots), trade outcomes and account balances each gain a non-null text `user_id`.
@@ -177,7 +243,7 @@ Make the trading platform multi-user and add a separate service, **trading_api**
 ### trading_api service
 
 - A new Go module in the workspace, mirroring the auth service layout. Handlers follow the existing `Command` / `Result` / `Handle` pattern, and every command carries the user Id taken from the token, never from the request.
-- **Huma v2** on the standard library router provides the controller layer: typed request and response structs, validation from struct tags, and an OpenAPI spec generated from code. Rules spanning several fields use the shared risk limits validation inside handlers.
+- **Huma v2** on the standard library router provides the controller layer from slice 2.1 (slice 2 uses plain `net/http`): typed request and response structs, validation from struct tags, and an OpenAPI spec generated from code. Rules spanning several fields use the shared risk limits validation inside handlers.
 - trading_api has its own sqlc queries generated against the bot's schema.
 - It connects with a dedicated Postgres role: read on all trading tables, write only on the settings tables and insert on close requests.
 - Not published on any host port. The web app's nginx proxies `/trading-api/` to it over the Docker network, stripping the prefix; the Vite dev server proxies the same prefix locally. `/trading/...` stays free for UI pages. trading_api logs the forwarded client IP and request Id, trusted because nginx is the only route in.
@@ -232,7 +298,7 @@ Ship the vertical slices below in order. Slice 1 runs for a day with only the op
 
 ## Vertical Slices
 
-Each slice cuts through every layer it needs (schema, bot, shared code, trading_api, contract, proxy) and ends with behaviour that can be shown working at a test seam. Public shared code is extracted in the slice that first needs it, not up front. Every trading_api slice extends the committed OpenAPI spec and regenerates the TypeScript client.
+Each slice cuts through every layer it needs (schema, bot, shared code, trading_api, contract, proxy) and ends with behaviour that can be shown working at a test seam. Public shared code is extracted in the slice that first needs it, not up front. From slice 2.1 on, every trading_api slice extends the committed OpenAPI spec and regenerates the TypeScript client.
 
 ### Slice 1: Multi-user trading engine (trading_bot)
 
@@ -244,19 +310,33 @@ Each slice cuts through every layer it needs (schema, bot, shared code, trading_
 
 ### Slice 2: trading_api skeleton with authentication
 
-- **Stories:** 1 to 5, 54, 55, 63 to 65, 67 to 73.
+- **Status:** implemented, not yet deployed.
+- **Stories:** 1 to 5, 54, 55, 63 to 65, 67, 73.
 - **Includes:**
-  - the new module, config, logging and health endpoint;
+  - the new module, config, logging and health endpoint, on plain `net/http` (no Huma, no docs page);
   - access token validation and the `NEED_ACTIVATE` rejection;
   - the `{"message"}` error contract;
   - the dedicated Postgres role, read-only for now;
   - the nginx and Vite proxies, the Docker service and the connection budget update;
-  - the OpenAPI export command, NSwag configuration and spec drift check;
   - the .NET token fixtures.
   - The first account-scoped route, `GET /settings/account`, returns 404 "account not set up" until slice 3 creates accounts, and the bootstrapped operator's account once it exists.
-  - **Shared code:** the embedded migrations, for trading_api tests.
-- **Done when:** HTTP tests cover 401, 403 and the token edge cases, and accept the .NET fixture token. The operator can read their account through the web app's origin. The generated client is committed.
+  - **Shared code:** trading_api tests reuse the bot's test helper (migrated Postgres, truncation and seeding) rather than a separate public migrations package; the module and Docker build already depend on trading_bot for its schema.
+- **Done when:** HTTP tests cover 401, 403 and the token edge cases, and accept the .NET fixture token. The operator can read their account through the web app's origin (`/trading-api/settings/account`). No Huma, docs page, OpenAPI file or generated client yet; that is slice 2.1.
 - **Blocked by:** slice 1.
+
+### Slice 2.1: Huma, OpenAPI contract and generated client
+
+- **Status:** not started.
+- **Stories:** 68 to 72.
+- **Includes:**
+  - the controllers and `RequireUser` moved from plain `net/http` onto Huma, keeping the `{"message"}` error body and every slice 2 HTTP test green unchanged;
+  - the docs page and OpenAPI spec served only outside production, with a test that they are not served in production;
+  - a command that builds the routes without a database and writes the OpenAPI 3.0.3 spec, which is committed;
+  - a drift test that fails when the committed spec differs from the code;
+  - a second NSwag configuration and npm script in the web app, producing the trading_api TypeScript client;
+  - the client constructed with the shared axios instance, so the existing 401 refresh applies, and exported from the store.
+- **Done when:** the drift test passes, the generated client is committed, the web app type checks, and a call to `GET /settings/account` through the generated client returns the operator's account (or 404 "account not set up").
+- **Blocked by:** slice 2.
 
 ### Slice 3: Create an account and pause trading
 
@@ -270,7 +350,7 @@ Each slice cuts through every layer it needs (schema, bot, shared code, trading_
   - HTTP tests cover account creation with default limits, the 409 on a second create, and the trading toggle;
   - the CSRF rejections are covered;
   - the pipeline test shows a paused account takes no new trades.
-- **Blocked by:** slice 2.
+- **Blocked by:** slice 2.1.
 
 ### Slice 4: Risk limits
 
@@ -293,14 +373,14 @@ Each slice cuts through every layer it needs (schema, bot, shared code, trading_
 - **Includes:** `GET /portfolio/summary`.
   - **Shared code:** the cash ledger and snapshot arithmetic, used by both the gate and the summary.
 - **Done when:** HTTP tests show the summary's cash and equity equal the gate's figures for seeded lots, pending BUYs and outcomes.
-- **Blocked by:** slice 2.
+- **Blocked by:** slice 2.1.
 
 ### Slice 7: Positions
 
 - **Stories:** 34, 35, 36, 47.
 - **Includes:** `GET /positions?status=open|closed` with signal context; the keyset pagination used by every later list.
 - **Done when:** HTTP tests cover both statuses, another user's lots staying hidden, and paging with no skipped or repeated rows.
-- **Blocked by:** slice 2.
+- **Blocked by:** slice 2.1.
 
 ### Slice 8: Close a position
 
@@ -345,7 +425,7 @@ Each slice cuts through every layer it needs (schema, bot, shared code, trading_
 ## Testing Decisions
 
 - **Good tests** exercise external behaviour at the highest seam: HTTP requests and responses for trading_api, and database state after pipeline ticks for trading_bot. They do not assert on handler internals, SQL text or call order, so they survive refactoring. Each test seeds its own users and rows.
-- **Seam 1: trading_api over HTTP.** Requests go through the full stack (CSRF, auth, Huma, handlers) against real Postgres in a testcontainer, migrated with the bot's embedded migrations and truncated per test. Every endpoint is covered for:
+- **Seam 1: trading_api over HTTP.** Requests go through the full stack (CSRF, auth, controllers, handlers) against real Postgres in a testcontainer, migrated with the bot's embedded migrations and truncated per test. Every endpoint is covered for:
   - unauthenticated (401), unconfirmed email (403), and another user's resource (404);
   - the happy path and response shape;
   - `{"message"}` error bodies, including flattened validation messages;
@@ -358,7 +438,7 @@ Each slice cuts through every layer it needs (schema, bot, shared code, trading_
 - **Seam 2: trading_bot pipeline integration.** The existing end-to-end pipeline test is extended to two users subscribed to overlapping markets with different limits. It asserts that their decisions diverge according to their limits, that one user's SELL closes only their own lots, that one user's open lots do not count against the other's slots or cash, that trading disabled stops new decisions and orders but still fills open orders and honours close requests, and that a pending close request is processed on the next tick.
 - **Existing bot handler tests** (real Postgres via the shared test helper and `Seed*` helpers) are updated to seed a user and pass a user Id. Seed helpers gain a user parameter, and a trading account seed helper is added. No new seam is introduced.
 - **Shared code** (risk limits validation, ledger arithmetic, credential encryption round trip, wrong key, tampered ciphertext) gets plain unit tests.
-- **Spec drift check**: regenerate the OpenAPI spec and fail if it differs from the committed file.
+- **Spec drift check** (from slice 2.1): regenerate the OpenAPI spec and fail if it differs from the committed file.
 - **Prior art**: the auth service's controller tests (testcontainers, full HTTP stack), the bot's handler tests using the shared Postgres helper, and the bot's pipeline integration test.
 
 ## Out of Scope

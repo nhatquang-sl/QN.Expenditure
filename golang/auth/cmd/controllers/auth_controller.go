@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"auth/cmd/middleware"
-	"auth/cmd/respond"
 	confirmemail "auth/internal/application/confirm_email"
 	getprofile "auth/internal/application/get_profile"
 	"auth/internal/application/login"
@@ -22,7 +21,7 @@ import (
 	. "auth/internal/services/redis"
 
 	. "qn.expenditure/shared/app"
-	. "qn.expenditure/shared/apperror"
+	"qn.expenditure/shared/httpx"
 )
 
 type AuthController struct {
@@ -47,7 +46,7 @@ func NewAuthController(mux *http.ServeMux, cfg *Config, db *dbsqlc.Queries, redi
 		logger:       logger,
 		isDev:        isDev,
 	}
-	auth := middleware.Auth(jwtService, redisService, logger)
+	auth := middleware.Auth(jwtService, redisService)
 	mux.HandleFunc("POST /login", c.handleLogin)
 	mux.HandleFunc("POST /register", c.handleRegister)
 	mux.HandleFunc("GET /confirm-email", c.handleConfirmEmail)
@@ -59,17 +58,17 @@ func NewAuthController(mux *http.ServeMux, cfg *Config, db *dbsqlc.Queries, redi
 func (c *AuthController) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var cmd register.Command
 	if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
-		respond.NewResponse(w, c.logger).JSON(http.StatusBadRequest, nil, NewBadRequest("invalid request body"))
+		httpx.BadRequest(w, "invalid request body")
 		return
 	}
 	result, err := c.register.Handle(r.Context(), cmd)
-	respond.NewResponse(w, c.logger).JSON(http.StatusCreated, result, err)
+	httpx.Result(w, r, c.logger, http.StatusCreated, result, err)
 }
 
 func (c *AuthController) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var cmd login.Command
 	if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
-		respond.NewResponse(w, c.logger).JSON(http.StatusBadRequest, nil, NewBadRequest("invalid request body"))
+		httpx.BadRequest(w, "invalid request body")
 		return
 	}
 	cmd.IPAddress = clientIP(r)
@@ -80,13 +79,13 @@ func (c *AuthController) handleLogin(w http.ResponseWriter, r *http.Request) {
 		c.setTokenCookies(w, result.AccessToken, result.RefreshToken, result.AccessTokenExpires, result.RefreshTokenExpires)
 	}
 
-	respond.NewResponse(w, c.logger).JSON(http.StatusOK, result, err)
+	httpx.Result(w, r, c.logger, http.StatusOK, result, err)
 }
 
 func (c *AuthController) handleRefreshToken(w http.ResponseWriter, r *http.Request) {
 	cookie, err := r.Cookie("refreshToken")
 	if err != nil {
-		respond.NewResponse(w, c.logger).JSON(http.StatusUnauthorized, nil, NewUnauthorized("missing refresh token"))
+		httpx.Unauthorized(w, "missing refresh token")
 		return
 	}
 	result, appErr := c.refreshToken.Handle(r.Context(), refreshtoken.Command{
@@ -97,7 +96,7 @@ func (c *AuthController) handleRefreshToken(w http.ResponseWriter, r *http.Reque
 	if appErr == nil {
 		c.setTokenCookies(w, result.AccessToken, result.RefreshToken, result.AccessTokenExpires, result.RefreshTokenExpires)
 	}
-	respond.NewResponse(w, c.logger).JSON(http.StatusOK, result, appErr)
+	httpx.Result(w, r, c.logger, http.StatusOK, result, appErr)
 }
 
 func (c *AuthController) setTokenCookies(w http.ResponseWriter, accessToken, refreshToken string, atExp, rtExp time.Time) {
@@ -127,7 +126,7 @@ func (c *AuthController) setTokenCookies(w http.ResponseWriter, accessToken, ref
 func (c *AuthController) handleLogout(w http.ResponseWriter, r *http.Request) {
 	refreshCookie, err := r.Cookie("refreshToken")
 	if err != nil {
-		respond.NewResponse(w, c.logger).JSON(http.StatusUnauthorized, nil, NewUnauthorized("missing refresh token"))
+		httpx.Unauthorized(w, "missing refresh token")
 		return
 	}
 	_, err = c.logout.Handle(r.Context(), logout.Command{
@@ -136,13 +135,13 @@ func (c *AuthController) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		c.clearTokenCookies(w)
 	}
-	respond.NewResponse(w, c.logger).JSON(http.StatusNoContent, nil, err)
+	httpx.Result(w, r, c.logger, http.StatusNoContent, nil, err)
 }
 
 func (c *AuthController) handleGetProfile(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.UserFromContext(r.Context())
 	result, err := c.getProfile.Handle(r.Context(), getprofile.Query{UserId: claims.Id})
-	respond.NewResponse(w, c.logger).JSON(http.StatusOK, result, err)
+	httpx.Result(w, r, c.logger, http.StatusOK, result, err)
 }
 
 func (c *AuthController) clearTokenCookies(w http.ResponseWriter) {
@@ -164,11 +163,11 @@ func (c *AuthController) clearTokenCookies(w http.ResponseWriter) {
 func (c *AuthController) handleConfirmEmail(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
 	if token == "" {
-		respond.NewResponse(w, c.logger).JSON(http.StatusBadRequest, nil, NewBadRequest("missing token"))
+		httpx.BadRequest(w, "missing token")
 		return
 	}
 	_, err := c.confirmEmail.Handle(r.Context(), confirmemail.Command{Token: token})
-	respond.NewResponse(w, c.logger).JSON(http.StatusOK, nil, err)
+	httpx.Result(w, r, c.logger, http.StatusOK, nil, err)
 }
 
 func clientIP(r *http.Request) string {

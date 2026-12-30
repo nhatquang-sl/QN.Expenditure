@@ -1,0 +1,18 @@
+version: "2"
+sql:
+  - engine: "postgresql"
+    queries:
+      - "../application/*/*/*.sql"
+    # trading_bot owns the trading schema; trading_api reads the same tables.
+    schema:
+      - "../../../trading_bot/internal/database/schema/"
+    gen:
+      go:
+        package: "generated"
+        out: "generated"
+        emit_pointers_for_null_types: true
+        emit_json_tags: false
+        emit_db_tags: false
+        rename:
+          id: "Id"
+          user_id: "UserId"

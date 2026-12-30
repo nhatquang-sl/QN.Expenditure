@@ -134,6 +134,7 @@ The risk gate evaluates the **paper** portfolio, never real exchange balances (`
 
 - **Users.** `candidate_trades` is shared market data. Every account-level row (snapshots, contexts, decisions, orders, fills, lots, outcomes, close requests) carries `user_id`, the .NET identity user Id, and every account query filters by it. Uniqueness is per `(user_id, candidate_id)`. Settings live in `trading_accounts` (starting cash, `trading_enabled`), `risk_limits`, `symbol_subscriptions` and `exchange_credentials`, written by trading_api. Users without `risk_limits` are not evaluated.
 - **Exchange credentials** are sealed with AES-256-GCM (`pkg/credentials`, key from `TRADING_CREDENTIALS_KEY`, version stored per row). `portfolio/sync` decrypts them per user and replaces that user's `account_balances`; a failure is recorded in `last_error` as a fixed, user-safe reason (the raw error is only logged) and never stops other users.
+- **trading_api's access** is the `trading_api` Postgres role (migration 000005): SELECT on every table, including tables later migrations create, and no writes. A migration that lets trading_api write a table grants it there and adds the table to `tradingApiWritable` in `internal/database/trading_api_role_test.go`.
 - **Trading disabled.** No new decisions (sweep) and no new orders (create); OPEN orders still fill and close requests are still processed.
 
 - **Lots.** Each filled BUY order opens one `positions` row (`paper_order_id` UNIQUE). A lot is open while `closed_at IS NULL`; closing keeps its quantity.
@@ -145,7 +146,7 @@ The risk gate evaluates the **paper** portfolio, never real exchange balances (`
 
 ### Tests
 
-Handler tests run against real Postgres via testcontainers: call `testutil.Postgres(t)` (`tests/testutil/postgres.go`), which starts one container per test binary, migrates it and truncates every table. Without Docker these tests skip, or fail when `CI` is set. Seed rows with the `testutil.Seed*` helpers: account-level rows belong to `testutil.DefaultUserId` (its account is created on demand), and the `*ForUser` variants and `SeedAccount` / `SeedSubscription` set up other users. `tests/integration` runs the whole lifecycle end to end.
+Handler tests run against real Postgres via testcontainers: call `testutil.Postgres(t)` (`tests/testutil/postgres.go`), which starts one container per test binary, migrates it and truncates every table. Without Docker these tests skip, or fail when `CI` is set. Seed rows with the `testutil.Seed*` helpers: account-level rows belong to `testutil.DefaultUserId` (its account is created on demand), and the `*ForUser` variants and `SeedAccount` / `SeedSubscription` set up other users. `tests/integration` runs the whole lifecycle end to end. trading_api's HTTP tests reuse `testutil` too, so changing a seed helper's signature breaks them.
 
 ## Domain Model
 

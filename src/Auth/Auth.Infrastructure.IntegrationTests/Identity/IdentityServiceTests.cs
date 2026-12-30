@@ -31,7 +31,7 @@ namespace Auth.Infrastructure.IntegrationTests.Identity
         }
 
         [Fact]
-        public async void CreateUser_Should_Success()
+        public async Task CreateUser_Should_Success()
         {
             // Act
             var (user, code) = await _identityService.CreateUserAsync(_command);
@@ -42,7 +42,7 @@ namespace Auth.Infrastructure.IntegrationTests.Identity
         }
 
         [Fact]
-        public async void CreateUser_ThrowConflictException()
+        public async Task CreateUser_ThrowConflictException()
         {
             // Act
             var (user, code) = await _identityService.CreateUserAsync(_command);
@@ -56,7 +56,7 @@ namespace Auth.Infrastructure.IntegrationTests.Identity
         }
 
         [Fact]
-        public async void CreateUser_ThrowUnHandleException()
+        public async Task CreateUser_ThrowUnHandleException()
         {
             // Arrange
             _command.Email = string.Empty;
@@ -69,7 +69,7 @@ namespace Auth.Infrastructure.IntegrationTests.Identity
         }
 
         [Fact]
-        public async void ConfirmEmail_Should_Success()
+        public async Task ConfirmEmail_Should_Success()
         {
             // Arrange
             var (user, code) = await _identityService.CreateUserAsync(_command);
@@ -82,7 +82,7 @@ namespace Auth.Infrastructure.IntegrationTests.Identity
         }
 
         [Fact]
-        public async void ConfirmEmail_ThrowNotFoundException()
+        public async Task ConfirmEmail_ThrowNotFoundException()
         {
             // Act
             var exception =
@@ -94,7 +94,7 @@ namespace Auth.Infrastructure.IntegrationTests.Identity
         }
 
         [Fact]
-        public async void ChangePassword_ThrowNotFoundException()
+        public async Task ChangePassword_ThrowNotFoundException()
         {
             // Act
             var changePasswordCommand = new ChangePasswordCommand(ValidPassword, ValidPassword, ValidPassword);
@@ -106,7 +106,7 @@ namespace Auth.Infrastructure.IntegrationTests.Identity
         }
 
         [Fact]
-        public async void ChangePassword_ThrowBadRequestException()
+        public async Task ChangePassword_ThrowBadRequestException()
         {
             // Arrange
             var changePasswordCommand = new ChangePasswordCommand("ValidPassword", ValidPassword, ValidPassword);
@@ -121,7 +121,7 @@ namespace Auth.Infrastructure.IntegrationTests.Identity
         }
 
         [Fact]
-        public async void ChangePassword_Should_Success()
+        public async Task ChangePassword_Should_Success()
         {
             // Arrange
             var changePasswordCommand = new ChangePasswordCommand(ValidPassword, ValidPassword, ValidPassword);

@@ -8,7 +8,13 @@ export default defineConfig({
   server: {
     port: 5174,
     proxy: {
-      "/api": "http://localhost:54321"
+      "/api": "http://localhost:54321",
+      // trading_api (go run ./cmd/main.go in golang/trading_api); the prefix is
+      // stripped, as nginx does in production.
+      "/trading-api": {
+        target: "http://localhost:8080",
+        rewrite: (path) => path.replace(/^\/trading-api/, ""),
+      },
     }
   },
 });

@@ -2,37 +2,35 @@ package middleware
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"strconv"
 
-	"auth/cmd/respond"
 	. "auth/internal/application/shared"
 	. "auth/internal/services/redis"
 
-	. "qn.expenditure/shared/apperror"
+	"qn.expenditure/shared/httpx"
 )
 
 type contextKey int
 
 const userClaimsKey contextKey = iota
 
-func Auth(jwtService JwtService, cache *RedisService, logger *slog.Logger) func(http.HandlerFunc) http.HandlerFunc {
+func Auth(jwtService JwtService, cache *RedisService) func(http.HandlerFunc) http.HandlerFunc {
 	return func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			cookie, err := r.Cookie("accessToken")
 			if err != nil {
-				respond.NewResponse(w, logger).JSON(http.StatusUnauthorized, nil, NewUnauthorized("missing access token"))
+				httpx.Unauthorized(w, "missing access token")
 				return
 			}
 			claims, err := jwtService.ValidateAccessToken(cookie.Value)
 			if err != nil || claims == nil {
-				respond.NewResponse(w, logger).JSON(http.StatusUnauthorized, nil, NewUnauthorized("invalid access token"))
+				httpx.Unauthorized(w, "invalid access token")
 				return
 			}
 			key := "revoked:" + strconv.FormatInt(claims.TokenId, 10)
 			if exists, err := cache.Exists(r.Context(), key); err == nil && exists {
-				respond.NewResponse(w, logger).JSON(http.StatusUnauthorized, nil, NewUnauthorized("session invalidated"))
+				httpx.Unauthorized(w, "session invalidated")
 				return
 			}
 			ctx := context.WithValue(r.Context(), userClaimsKey, claims)
