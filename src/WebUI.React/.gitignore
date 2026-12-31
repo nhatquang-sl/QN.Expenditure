@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Agent skills installed by `npx skills add` (restore from skills-lock.json)
+.agents/
