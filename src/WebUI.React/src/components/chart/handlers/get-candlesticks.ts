@@ -1,4 +1,4 @@
-import Kline from '../dtos/kline';
+import Kline, { BinanceKlineRow } from '../dtos/kline';
 
 const getCandlesticks = async (
   symbol = 'BTCUSDT',
@@ -13,10 +13,7 @@ const getCandlesticks = async (
   const url = `https://api.binance.com/api/v3/klines?${params}`;
   const result = await fetch(url);
   const data = await result.json();
-  return data.map(
-    (d: [number, string, string, string, string, string, number, string, number, string, string]) =>
-      new Kline(d)
-  );
+  return data.map((d: BinanceKlineRow) => new Kline(d));
 };
 
 export default getCandlesticks;

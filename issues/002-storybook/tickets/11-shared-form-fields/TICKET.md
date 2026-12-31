@@ -1,6 +1,6 @@
 # 11: Shared form fields (expand)
 
-**Spec:** `../SPEC.md`, slice S10
+**Spec:** `../../SPEC.md`, slice S10
 
 **What to build:** A set of shared form fields built on react-hook-form (text, number, select and date-time) that show their label, help text and validation message consistently. A developer can see each field's states in Storybook. This is the "expand" step: the class-based form builder and its users are untouched, so nothing in the app changes yet.
 

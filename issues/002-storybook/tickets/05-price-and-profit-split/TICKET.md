@@ -1,6 +1,6 @@
 # 05: Current price and total profit split
 
-**Spec:** `../SPEC.md`, slice S5
+**Spec:** `../../SPEC.md`, slice S5
 
 **What to build:** The spot grid current price and total profit displays become components that take their values as props, plus thin containers that keep reading the live price from the store. A developer can see positive, negative, zero and missing values in Storybook. On spot grid pages, prices and profits update live as before.
 

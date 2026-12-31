@@ -17,58 +17,60 @@ import ListSubheader from '@mui/material/ListSubheader';
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 
-export const mainListItems = (
-  <React.Fragment>
-    <ListItemButton>
-      <ListItemIcon>
-        <DashboardIcon />
-      </ListItemIcon>
-      <ListItemText primary="Dashboard" />
-    </ListItemButton>
-    <ListItemButton>
-      <ListItemIcon>
-        <ShoppingCartIcon />
-      </ListItemIcon>
-      <ListItemText primary="Orders" />
-    </ListItemButton>
-    <ListItemButton component={Link} to="settings/exchange-setting">
-      <ListItemIcon>
-        <ManageAccountsIcon />
-      </ListItemIcon>
-      <ListItemText primary="Setting" />
-    </ListItemButton>
-    <ListItemButton component={Link} to="sync/sync-setting">
-      <ListItemIcon>
-        <ManageHistoryIcon />
-      </ListItemIcon>
-      <ListItemText primary="Sync Setting" />
-    </ListItemButton>
-    <ListItemButton component={Link} to="signals">
-      <ListItemIcon>
-        <ShowChartIcon />
-      </ListItemIcon>
-      <ListItemText primary="Signal" />
-    </ListItemButton>
-    <ListItemButton>
-      <ListItemIcon>
-        <PeopleIcon />
-      </ListItemIcon>
-      <ListItemText primary="Customers" />
-    </ListItemButton>
-    <ListItemButton>
-      <ListItemIcon>
-        <BarChartIcon />
-      </ListItemIcon>
-      <ListItemText primary="Reports" />
-    </ListItemButton>
-    <ListItemButton component={Link} to="/candle-analytics">
-      <ListItemIcon>
-        <LayersIcon />
-      </ListItemIcon>
-      <ListItemText primary="Candle Analytics" />
-    </ListItemButton>
-  </React.Fragment>
-);
+export function MainListItems() {
+  return (
+    <React.Fragment>
+      <ListItemButton>
+        <ListItemIcon>
+          <DashboardIcon />
+        </ListItemIcon>
+        <ListItemText primary="Dashboard" />
+      </ListItemButton>
+      <ListItemButton>
+        <ListItemIcon>
+          <ShoppingCartIcon />
+        </ListItemIcon>
+        <ListItemText primary="Orders" />
+      </ListItemButton>
+      <ListItemButton component={Link} to="settings/exchange-setting">
+        <ListItemIcon>
+          <ManageAccountsIcon />
+        </ListItemIcon>
+        <ListItemText primary="Setting" />
+      </ListItemButton>
+      <ListItemButton component={Link} to="sync/sync-setting">
+        <ListItemIcon>
+          <ManageHistoryIcon />
+        </ListItemIcon>
+        <ListItemText primary="Sync Setting" />
+      </ListItemButton>
+      <ListItemButton component={Link} to="signals">
+        <ListItemIcon>
+          <ShowChartIcon />
+        </ListItemIcon>
+        <ListItemText primary="Signal" />
+      </ListItemButton>
+      <ListItemButton>
+        <ListItemIcon>
+          <PeopleIcon />
+        </ListItemIcon>
+        <ListItemText primary="Customers" />
+      </ListItemButton>
+      <ListItemButton>
+        <ListItemIcon>
+          <BarChartIcon />
+        </ListItemIcon>
+        <ListItemText primary="Reports" />
+      </ListItemButton>
+      <ListItemButton component={Link} to="/candle-analytics">
+        <ListItemIcon>
+          <LayersIcon />
+        </ListItemIcon>
+        <ListItemText primary="Candle Analytics" />
+      </ListItemButton>
+    </React.Fragment>
+  );
+}
 
 export function BnbMenuItems() {
   const [openSpotGrids, setOpenSpotGrids] = React.useState(true);

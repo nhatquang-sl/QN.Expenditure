@@ -1,6 +1,6 @@
 # 15: Delete the class-based form builder (contract)
 
-**Spec:** `../SPEC.md`, slice S13 (split: contract)
+**Spec:** `../../SPEC.md`, slice S13 (split: contract)
 
 **What to build:** With every form migrated, the class-based form builder and its element classes are removed, so react-hook-form with Zod is the only way to build forms. The frontend guidance no longer mentions the builder.
 

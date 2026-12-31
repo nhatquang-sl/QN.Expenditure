@@ -1,6 +1,6 @@
 # 03: Snapshots of current prop-driven components
 
-**Spec:** `../SPEC.md`, slice S3
+**Spec:** `../../SPEC.md`, slice S3
 
 **What to build:** Every component that already works from props alone gets stories showing its current behaviour. Those stories become the Chromatic baselines that later refactors are reviewed against. The components are the trade table, backdrop loading, the error page, the signal statistics panel, the signal search bar, the month calendar and the spot grid status and summary tabs. No component code changes in this ticket, apart from the smallest change a component genuinely needs before it can render in Storybook.
 

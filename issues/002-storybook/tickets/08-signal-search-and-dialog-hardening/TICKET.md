@@ -1,6 +1,6 @@
 # 08: Signal search bar and chart dialog hardening
 
-**Spec:** `../SPEC.md`, slice S8
+**Spec:** `../../SPEC.md`, slice S8
 
 **What to build:** The signal search bar and the signal chart dialog are reviewed with the installed skills, and the findings are fixed. The dialog's stories use the presentational chart from ticket 06 with fixed candles. Interaction tests cover searching and filtering, and the dialog opening and closing. The signals page behaves as before.
 

@@ -1,6 +1,6 @@
 # 02: Storybook tracer bullet on the statistics card
 
-**Spec:** `../SPEC.md`, slice S2
+**Spec:** `../../SPEC.md`, slice S2
 
 **What to build:** A developer can run Storybook alongside the app and open the trade history statistics card on its own, in several states, with fixed sample data and no backend. That one component goes through every layer the rest of the work depends on:
 - the shared MUI theme (moved out of the app root so the app and Storybook use the same one), fonts, date picker localisation and an in-memory router, applied to every story;

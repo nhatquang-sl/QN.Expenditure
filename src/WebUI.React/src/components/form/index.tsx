@@ -31,7 +31,7 @@ function ErrorHelperText(props: { errors: string[] }) {
 
 import { useCallback, useRef } from 'react';
 
-export function useDebounce<T extends (...args: any[]) => void>(callback: T, delay = 300) {
+function useDebounce<T extends (...args: any[]) => void>(callback: T, delay = 300) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   return useCallback(

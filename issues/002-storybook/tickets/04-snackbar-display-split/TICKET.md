@@ -1,6 +1,6 @@
 # 04: Snackbar display split
 
-**Spec:** `../SPEC.md`, slice S4
+**Spec:** `../../SPEC.md`, slice S4
 
 **What to build:** The global snackbar becomes a display component that takes its message, severity and open state as props and reports closing through a callback, plus a thin container that keeps the existing Redux wiring. A developer can see every severity and message length in Storybook. In the app, notifications appear and close exactly as before.
 

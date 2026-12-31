@@ -1,6 +1,6 @@
 # 12: Exchange setting form migration
 
-**Spec:** `../SPEC.md`, slice S11
+**Spec:** `../../SPEC.md`, slice S11
 
 **What to build:** The exchange setting create and update screens use react-hook-form with a Zod schema and the shared fields, instead of the class-based form builder. A developer can see the form's validation errors and a successful submit in Storybook, with no backend. In the app, creating, updating and deleting exchange settings work as before, using the existing mutation hooks.
 

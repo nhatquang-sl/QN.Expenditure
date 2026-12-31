@@ -1,6 +1,6 @@
 # 13: Sync setting form migration
 
-**Spec:** `../SPEC.md`, slice S12
+**Spec:** `../../SPEC.md`, slice S12
 
 **What to build:** The sync setting create and update screens use react-hook-form with a Zod schema and the shared fields, instead of the class-based form builder. A developer can see the form's validation errors and a successful submit in Storybook. In the app, creating, updating, deleting and triggering a sync for a symbol work as before.
 

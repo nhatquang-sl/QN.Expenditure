@@ -82,7 +82,7 @@ The work ships as a series of small pull requests, each leaving the app and Stor
 - Current Storybook documentation is the source of truth. The tutorial is flagged as out of date and is used for its approach only.
 
 **Prerequisites**
-- Node moves to the current LTS line (22) for local development, the Docker build stage and CI, and the required version is recorded in the project.
+- Node moves to the current LTS line (24) for local development, the Docker build stage and CI, and the required version is recorded in the project.
 - TypeScript is upgraded to the minimum Storybook supports (5.9 or later), and the TypeScript lint plugins are upgraded with it.
 - The build stops logging all environment variables to the console.
 
@@ -159,7 +159,7 @@ The first Storybook slice (S2) is the tracer bullet. It takes a single component
 
 | # | Title | Type | Blocked by | User stories |
 | --- | --- | --- | --- | --- |
-| S1 | Runtime upgrade: Node 22, TypeScript 5.9, lint plugins, stop logging env | AFK | None | 34, 35, 36, 47 |
+| S1 | Runtime upgrade: Node 24, TypeScript 5.9, lint plugins, stop logging env | AFK | None | 34, 35, 36, 47 |
 | S2 | Tracer bullet: Storybook, shared theme, decorators, accessibility, Vitest, lint plugin, pull request workflow and Chromatic, proven on the statistics card | HITL | S1 | 1, 5, 6, 7, 8, 9, 10, 23, 24, 30, 31, 32, 33, 37, 38, 39, 40, 42, 44, 45, 46, 49 |
 | S3 | Characterisation stories for components that already take props: trade table, backdrop loading, error page, signal statistics panel, signal search bar, month calendar, spot grid tabs | HITL (approve baselines) | S2 | 2, 3, 4, 41 |
 | S4 | Snackbar split into display and container, with stories | AFK | S2 | 11, 12 |
@@ -175,7 +175,7 @@ The first Storybook slice (S2) is the tracer bullet. It takes a single component
 
 **Done when**
 
-- **S1:** the app runs, and build, lint and the Docker image build all pass on Node 22. The browser console no longer shows the environment variables.
+- **S1:** the app runs, and build, lint and the Docker image build all pass on Node 24. The browser console no longer shows the environment variables.
 - **S2:**
   - The statistics card stories show in Storybook, and the story test command passes.
   - A deliberate accessibility violation fails the test.
@@ -206,9 +206,9 @@ The first Storybook slice (S2) is the tracer bullet. It takes a single component
 
 ## Further Notes
 
-- Storybook's current requirements are Node 22.12 or later and TypeScript 5.9 or later. The project is on Node 20 and TypeScript 5.2 today, which is why the upgrades come first.
+- Storybook's current requirements are Node 22.12 or later and TypeScript 5.9 or later. The project is on Node 20 and TypeScript 5.2 today, which is why the upgrades come first. Node 24 was chosen over 22 because 22 reaches end of life in April 2027.
 - The Storybook docs do not cover `vite-tsconfig-paths` directly. Setup must confirm that bare imports resolve, and add an alias in Storybook's Vite config if they do not.
 - The MUI recipe in the Storybook docs predates the current version. The theme decorator's setup must be checked against the current themes add-on.
 - The live Binance feed means a chart story must never mount the data hook. Only the presentational chart is storied, with fixed sample candles, so Chromatic snapshots stay stable.
 - Moving frontend work onto pull requests is a change of habit. The checks only block merges if branch protection on `main` requires them.
-- Later documents for this spec (test cases, test plan, test results) belong in this same folder.
+- Each ticket has its own folder under `tickets/`, holding its `TICKET.md`, and its `TEST_PLAN.md` and `TEST_RESULTS.md` once it has been worked. Documents that cover the whole spec stay next to this file.

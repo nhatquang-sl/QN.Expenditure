@@ -1,6 +1,6 @@
 # 07: Trade table hardening
 
-**Spec:** `../SPEC.md`, slice S7
+**Spec:** `../../SPEC.md`, slice S7
 
 **What to build:** The shared trade table is reviewed with the installed skills (React best practices, composition patterns, web interface guidelines), and the findings are fixed. Where a skill conflicts with the repo conventions, the repo conventions win. Interaction tests confirm that paging and sorting call their handlers with the right values. List pages that use the table (trade history, signals) behave as before.
 

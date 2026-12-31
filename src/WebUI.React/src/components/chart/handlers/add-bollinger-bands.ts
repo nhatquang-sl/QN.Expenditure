@@ -44,7 +44,8 @@ const addBollingerBands = (chart: IChartApi, rsiChart: IChartApi, candles: Kline
   for (let i = 1; i < klines.length; i++) {
     const kline = klines[i];
     const closeChange = parseFloat((kline.close - klines[i - 1].close).toFixed(4));
-    closeChange > 0 ? (kline.gain = closeChange) : (kline.loss = Math.abs(closeChange));
+    if (closeChange > 0) kline.gain = closeChange;
+    else kline.loss = Math.abs(closeChange);
 
     if (i > 20) {
       const sma20 = _.sumBy(_.slice(klines, i - 19, i + 1), 'close') / 20;

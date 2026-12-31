@@ -14,7 +14,7 @@ export const LoginDataSchema = z.object({
     .regex(/[a-z]/g, { message: "Password must have at least one lowercase ('a'-'z')." })
     .regex(/[A-Z]/g, { message: "Password must have at least one uppercase ('A'-'Z')." })
     .regex(/[0-9]/g, { message: 'Password must contain at least one number.' })
-    .regex(/[!@#$%^&*()_+=\[{\]};:<>|./?,-]/g, {
+    .regex(/[!@#$%^&*()_+=[{\]};:<>|./?,-]/g, {
       message: 'Password must have at least one non alphanumeric character.',
     })
     .max(50, { message: 'Password has reached a maximum of 50 characters.' }),

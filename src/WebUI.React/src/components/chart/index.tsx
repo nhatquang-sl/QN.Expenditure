@@ -133,10 +133,10 @@ function Chart(props: ChartProps) {
 
     // Define and store new handler instances
     mainRangeHandler.current = (timeRange: any) => {
-      timeRange && rc.timeScale().setVisibleLogicalRange(timeRange);
+      if (timeRange) rc.timeScale().setVisibleLogicalRange(timeRange);
     };
     rsiRangeHandler.current = (timeRange: any) => {
-      timeRange && mc.timeScale().setVisibleLogicalRange(timeRange);
+      if (timeRange) mc.timeScale().setVisibleLogicalRange(timeRange);
     };
     rsiCrosshairHandler.current = (param: any) => {
       const dataPoint = getCrosshairDataPoint(rsiSeries.current!, param);

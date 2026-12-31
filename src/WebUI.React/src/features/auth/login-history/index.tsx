@@ -19,12 +19,12 @@ import { columns } from './types';
 // import { setSessionsPage } from 'store/sessions-slice';
 
 const LoginHistory = () => {
-  const [_, setIsLoading] = useState(false);
+  const [, setIsLoading] = useState(false);
   const [sessions, setSessions] = useState<UserLoginHistory[]>([]);
 
   const fetchSessions = useCallback(async (page: number = PAGE.START, size: number = PAGE.SIZE) => {
     setIsLoading(true);
-    var loginHistories = await authClient.getLoginHistories(page, size);
+    const loginHistories = await authClient.getLoginHistories(page, size);
     setSessions(loginHistories);
     console.log(loginHistories);
     setIsLoading(false);

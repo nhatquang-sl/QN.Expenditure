@@ -1,6 +1,6 @@
 # 10: Display components hardening
 
-**Spec:** `../SPEC.md`, slice S9 (split: display components)
+**Spec:** `../../SPEC.md`, slice S9 (split: display components)
 
 **What to build:** The display-only components (the trade history statistics card, the signal statistics panel, backdrop loading and the error page) are reviewed with the installed skills, and the findings are fixed. They get no interaction tests. Rendering, accessibility and Chromatic checks guard them.
 

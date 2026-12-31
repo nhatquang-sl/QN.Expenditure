@@ -18,7 +18,8 @@ export default function TableData(props: TableDataProps) {
   const handleHeaderClick = (colId: string) => {
     if (!onSortChange) return;
     if (sortBy === colId) {
-      sortOrder === 'asc' ? onSortChange(colId, 'desc') : onSortChange('', 'desc');
+      if (sortOrder === 'asc') onSortChange(colId, 'desc');
+      else onSortChange('', 'desc');
     } else {
       onSortChange(colId, 'asc');
     }

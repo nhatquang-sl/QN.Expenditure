@@ -1,3 +1,19 @@
+// Row shape returned by the Binance /api/v3/klines endpoint.
+export type BinanceKlineRow = [
+  number,
+  string,
+  string,
+  string,
+  string,
+  string,
+  number,
+  string,
+  number,
+  string,
+  string,
+  ...unknown[],
+];
+
 export default class Kline {
   openTime: number;
   open: number;
@@ -17,7 +33,7 @@ export default class Kline {
   bolu: number = 0;
   bold: number = 0;
 
-  constructor(kline: any[] = []) {
+  constructor(kline: BinanceKlineRow) {
     this.openTime = kline[0];
     this.open = parseFloat(kline[1]);
     this.high = parseFloat(kline[2]);

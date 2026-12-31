@@ -226,6 +226,30 @@ Cex.Application/
 - Validators, if present, go in the same subfolder: `{FeatureName}CommandValidator.cs`
 - Feature documentation lives inside the feature subfolder, named in `SCREAMING_SNAKE_CASE` after the folder: `{FeatureName}/{FEATURE_NAME}.md` (e.g. `FindSignal/FIND_SIGNAL.md`, `CheckSignalStopLoss/CHECK_SIGNAL_STOP_LOSS.md`)
 
+## Specs and Tickets
+
+Specs and their tickets live under `issues/`, one numbered folder per spec:
+
+```
+issues/
+└── 002-storybook/                # NNN-slug: three-digit number, in creation order
+    ├── SPEC.md                   # the spec (problem, solution, user stories, decisions, vertical slices)
+    └── tickets/
+        ├── 01-runtime-upgrade/   # NN-slug: two-digit number, in dependency order
+        │   ├── TICKET.md
+        │   ├── TEST_PLAN.md      # added when the ticket is worked
+        │   └── TEST_RESULTS.md   # added when the test plan is run
+        └── 02-storybook-tracer-bullet/
+            └── TICKET.md
+```
+
+**Rules:**
+- A new spec takes the next free number in `issues/` and gets its own folder with `SPEC.md` inside.
+- Each ticket gets its own folder with `TICKET.md` inside. Do not write tickets as flat files, even when a skill (`to-tickets`, `prd-to-issues`, `write-a-prd`) defaults to that.
+- A ticket's test plan and results go in its folder as `TEST_PLAN.md` and `TEST_RESULTS.md`, with no number suffix. Create them only when the ticket is worked.
+- Documents that cover the whole spec, such as an end-to-end regression plan, stay next to `SPEC.md`.
+- Tickets link to their spec as `../../SPEC.md`.
+
 ## Code Review Checklist
 
 When reviewing or writing code, check:

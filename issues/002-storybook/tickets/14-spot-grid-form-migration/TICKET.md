@@ -1,6 +1,6 @@
 # 14: Spot grid create and update migration
 
-**Spec:** `../SPEC.md`, slice S13 (split: migration)
+**Spec:** `../../SPEC.md`, slice S13 (split: migration)
 
 **What to build:** The spot grid create and update screens use react-hook-form with a Zod schema and the shared fields, instead of the class-based form builder. Any computed fields keep working (values the builder derived from other inputs). A developer can see the form's validation errors and a successful submit in Storybook. In the app, creating and updating spot grids work as before.
 

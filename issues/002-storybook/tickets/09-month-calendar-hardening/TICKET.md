@@ -1,6 +1,6 @@
 # 09: Month calendar hardening
 
-**Spec:** `../SPEC.md`, slice S9 (split: month calendar)
+**Spec:** `../../SPEC.md`, slice S9 (split: month calendar)
 
 **What to build:** The candle analytics month calendar is reviewed with the installed skills, and the findings are fixed. Interaction tests cover moving between months and selecting a day. The candle analytics page behaves as before.
 
