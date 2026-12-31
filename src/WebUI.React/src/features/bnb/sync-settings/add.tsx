@@ -30,13 +30,13 @@ const AddSyncSetting = (props: { onAddNew: OnChangeCallback }) => {
     console.log({ data });
     console.log(data.lastSyncAt.unix() * 1000);
     try {
-      var syncSetting = await bnbSpotClient.createSyncSetting({
+      const syncSetting = await bnbSpotClient.createSyncSetting({
         symbol: data.symbol,
         lastSyncAt: data.lastSyncAt.unix() * 1000,
       } as CreateSyncSettingCommand);
 
       onAddNew(syncSetting);
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof Conflict) {
         dispatch(showSnackbar(err.message, 'error', 'top', 'right'));
       }

@@ -1,4 +1,4 @@
-ARG NODE_VERSION=20.18.2
+ARG NODE_VERSION=24.16.0
 
 # Stage 1: build
 FROM node:${NODE_VERSION}-alpine AS build

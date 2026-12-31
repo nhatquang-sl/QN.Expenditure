@@ -6,7 +6,7 @@ import { columns } from './types';
 
 const SessionRow = (props: { session: UserLoginHistory }) => {
   const { session } = props;
-  const [_, setOpenDetail] = useState(false);
+  const [, setOpenDetail] = useState(false);
 
   const handleSelectSession = () => {
     setOpenDetail(true);

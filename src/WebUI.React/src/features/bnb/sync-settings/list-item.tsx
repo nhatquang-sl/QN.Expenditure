@@ -37,7 +37,7 @@ const SyncSettingItem = (props: {
       await bnbSpotClient.updateSyncSetting(syncSetting.symbol, {
         lastSyncAt: lastSyncAt.unix() * 1000,
       } as SpotOrderSyncSettingUpdateDto);
-    } catch (err: any) {
+    } catch (err) {
       setLastSyncAt(dayjs(syncSetting.lastSyncAt));
       if (err instanceof BadRequest) {
         dispatch(showSnackbar(err.message, 'error', 'top', 'right'));
@@ -59,7 +59,9 @@ const SyncSettingItem = (props: {
     try {
       const res = await bnbSpotClient.triggerSync(syncSetting.symbol);
       setLastSyncAt(dayjs(res.lastSyncAt));
-    } catch (err) {}
+    } catch {
+      // A failed sync keeps the previous lastSyncAt, so there is nothing to roll back.
+    }
     setLoading(false);
   };
 

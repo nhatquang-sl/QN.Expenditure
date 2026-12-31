@@ -19,7 +19,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import { RootState } from 'store';
 import { API_ENDPOINT } from 'store/constants';
-import { BnbMenuItems, mainListItems } from './listItems';
+import { BnbMenuItems, MainListItems } from './listItems';
 import { drawerWidth, toggleDrawer } from './slice';
 
 const Drawer = styled(MuiDrawer, { shouldForwardProp: (prop) => prop !== 'open' })(
@@ -71,7 +71,7 @@ function Sidebar() {
       </Toolbar>
       <Divider />
       <List component="nav" sx={{ flex: 1 }}>
-        {mainListItems}
+        <MainListItems />
         <Divider sx={{ my: 1 }} />
         <ListSubheader component="div" inset>
           Trade

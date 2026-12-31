@@ -40,7 +40,6 @@ export default function SpotGridUpdate() {
     });
     await spotGridClient.update(parseInt(id ?? '0'), command);
   };
-  data?.gridSteps;
   const profitOfGrid = new ComputeElement('Summary Grid');
   profitOfGrid.computedValue = (getValues) => {
     const lowerPrice = Number(getValues('lowerPrice'));

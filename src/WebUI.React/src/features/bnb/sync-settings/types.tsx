@@ -1,32 +1,8 @@
-import { DateTimePicker } from '@mui/x-date-pickers';
 import { Dayjs } from 'dayjs';
 import { SpotOrderSyncSettingDto } from 'store/api-client';
 import { z } from 'zod';
 
 export type OnChangeCallback = (syncSetting: SpotOrderSyncSettingDto) => void;
-
-export interface Column {
-  id: 'symbol' | 'lastSyncAt' | 'action';
-  label: string;
-  minWidth?: number;
-  align?: 'right';
-  format?: (value: string) => string | JSX.Element;
-}
-
-const columns: readonly Column[] = [
-  { id: 'symbol', label: 'Symbol' },
-  {
-    id: 'lastSyncAt',
-    label: 'Last Sync At',
-    align: 'right',
-    format: (value: string) => (
-      <DateTimePicker defaultValue={new Date(parseInt(value)).toISOString()} />
-    ),
-  },
-  { id: 'action', label: 'Action', minWidth: 150, align: 'right' },
-];
-
-export { columns };
 
 export const UpdateSpotOrderSchema = z.object({
   lastSyncAt: z.custom<Dayjs>(),

@@ -28,7 +28,7 @@ const RequestActivateEmail = () => {
     setLoading(true);
     try {
       await authClient.resendEmailConfirmation();
-    } catch (err: any) {
+    } catch (err) {
       console.log(err);
     }
     setLoading(false);

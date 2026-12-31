@@ -30,7 +30,7 @@ function RegisterForm() {
     try {
       await authClient.register(data as unknown as RegisterCommand);
       navigate('/request-activate-email', { replace: true });
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof Conflict) {
         dispatch(showSnackbar(err.message, 'error', 'top', 'left'));
       }

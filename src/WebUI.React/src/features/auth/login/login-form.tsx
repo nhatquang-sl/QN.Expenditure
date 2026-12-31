@@ -55,7 +55,7 @@ function LoginForm() {
     try {
       const response = await authClient.login(data as LoginCommand);
       dispatch(setAuth(response));
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof BadRequest) {
         dispatch(showSnackbar(err.message, 'error', 'top', 'left'));
       }
