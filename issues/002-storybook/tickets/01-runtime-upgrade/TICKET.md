@@ -6,12 +6,18 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done, awaiting commit and merge
 
-- [ ] The required Node version (24 LTS) is recorded in the project, and the frontend Docker build uses it
-- [ ] TypeScript is 5.9 or later, and the TypeScript lint plugins are on a version that supports it
-- [ ] `npm run lint` passes with zero warnings
-- [ ] `npm run build` passes
-- [ ] The frontend Docker image builds
-- [ ] The app runs against the WebAPI, and login, trade history, signals, spot grids and settings pages load as before
-- [ ] The browser console no longer shows the environment variables on load
+**Test results:** `TEST_RESULTS.md` (13 of 13 rows pass)
+
+- [x] The required Node version (24 LTS) is recorded in the project, and the frontend Docker build uses it
+- [x] TypeScript is 5.9 or later, and the TypeScript lint plugins are on a version that supports it
+- [x] `npm run lint` passes with zero warnings
+- [x] `npm run build` passes
+- [x] The frontend Docker image builds
+- [x] The app runs against the WebAPI, and login, trade history, signals, spot grids and settings pages load as before
+- [x] The browser console no longer shows the environment variables on load
+
+**Notes:**
+- Lint already failed on `main` (35 problems). Getting to zero meant deleting dead chart files (the spot grid chart copies and an unused chart types file, which ticket 06 had planned to remove) and making small fixes in about 17 files that do not change behaviour.
+- `npm audit` dropped from 24 to 21 vulnerabilities. The remaining ones were already there and are outside this ticket.
