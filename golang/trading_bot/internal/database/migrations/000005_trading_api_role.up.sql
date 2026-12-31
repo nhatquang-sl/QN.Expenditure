@@ -1,6 +1,7 @@
 -- trading_api reads the trading tables through this role; the bot stays the
--- single writer of trading history. Production's trading_api login user is
--- created outside migrations (it has a password) and granted this role.
+-- single writer of trading history. Production's login, trading_api_login, is
+-- created outside migrations (it has a password) and granted this role, by
+-- credentials/qex/trading-api-login.sql on every deploy.
 -- Roles are cluster-wide, so creation is guarded.
 DO $$
 BEGIN

@@ -285,6 +285,12 @@ jobs:
               -path /app/migrations \
               -database "postgres://${{ secrets.DB_USERNAME }}:${{ secrets.DB_PASSWORD }}@qex.postgres/email?sslmode=disable" \
               up
+            # go-trading-api's login role. Must exist before go-trading-api starts; see trading-api-login.sql.
+            PW=$(grep '^TRADING_API_DB_PASSWORD=' .env | tail -1 | cut -d= -f2- || true)
+            if [ -z "$PW" ]; then echo "TRADING_API_DB_PASSWORD is missing from .env"; exit 1; fi
+            PW="$PW" docker exec -i -e PW qex-qex.postgres-1 \
+              sh -c 'psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d trading' < trading-api-login.sql
+            unset PW
             docker compose -f docker-compose.yml up -d --remove-orphans
             docker image prune -a -f
             docker compose ps
