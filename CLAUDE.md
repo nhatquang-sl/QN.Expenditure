@@ -246,7 +246,8 @@ issues/
 **Rules:**
 - A new spec takes the next free number in `issues/` and gets its own folder with `SPEC.md` inside.
 - Each ticket gets its own folder with `TICKET.md` inside. Do not write tickets as flat files, even when a skill (`to-tickets`, `prd-to-issues`, `write-a-prd`) defaults to that.
-- A ticket's test plan and results go in its folder as `TEST_PLAN.md` and `TEST_RESULTS.md`, with no number suffix. Create them only when the ticket is worked.
+- A ticket's test plan and results go in its folder as `TEST_PLAN.md` and `TEST_RESULTS.md`, with no number suffix. A test plan may be drafted ahead of the work, marked **Draft**, and must be reviewed and updated at the start of its ticket. Results are created when the plan is run.
+- Checks shared by every ticket in a spec go in one spec-level `TEST_STANDARDS.md`, referenced by ID from each ticket's plan.
 - Documents that cover the whole spec, such as an end-to-end regression plan, stay next to `SPEC.md`.
 - Tickets link to their spec as `../../SPEC.md`.
 
