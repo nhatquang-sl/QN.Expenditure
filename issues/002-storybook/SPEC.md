@@ -16,9 +16,9 @@ Add Storybook to the React frontend as a workbench that runs alongside the app i
 
 To make that possible, components are refactored first, guided by the installed agent skills (React best practices, composition patterns, web interface guidelines). Components that read the store or the network are split into a part that only takes props and a thin wrapper that supplies the data. The old form builder is replaced by shared form fields built on react-hook-form and Zod, and the unused chart copies are deleted.
 
-Stories double as the frontend's test suite. Each one runs in a real browser with accessibility checks that fail on violations. Interactive components also get interaction tests. Chromatic captures every story visually, and a new pull request workflow runs lint, build, story tests and Chromatic, so a visual change needs approval before it merges. Before each component is refactored, a story captures its current look, so the refactor itself runs against a visual baseline.
+Stories double as the frontend's test suite. Each one runs in a real browser with accessibility checks that fail on violations. Interactive components also get interaction tests. Visual tests screenshot every story in a local browser and compare it with a baseline image committed to the repo, so a visual change is only accepted by updating and committing its baseline. A new CI workflow runs lint, build and the story tests on every push to `main` that changes the frontend. Before each component is refactored, a story captures its current look, so the refactor itself runs against a visual baseline.
 
-The work ships as a series of small pull requests, each leaving the app and Storybook working.
+The work ships as a series of small slices committed straight to `main`, each leaving the app and Storybook working.
 
 ## User Stories
 
@@ -58,15 +58,15 @@ The work ships as a series of small pull requests, each leaving the app and Stor
 34. As a frontend developer, I want the project on a supported Node version, so that current Storybook and its tooling install and run.
 35. As a frontend developer, I want TypeScript and the TypeScript lint plugins upgraded together, so that Storybook's minimum TypeScript version is met without lint breaking.
 36. As a frontend developer, I want the required Node version recorded in the project, so that my machine, Docker and CI all use the same version.
-37. As a pull request reviewer, I want lint, build and story tests to run on every pull request that touches the frontend, so that broken changes are caught before merge.
-38. As a pull request reviewer, I want Chromatic to show the visual differences a pull request introduces, so that I can review UI changes as images, not just code.
-39. As a pull request reviewer, I want visual changes to need approval before merge, so that unintended UI changes cannot slip in.
-40. As a pull request reviewer, I want `main` to be the visual baseline, so that each pull request is compared with what is live.
-41. As a pull request reviewer, I want each component's current look captured before it is refactored, so that the refactor is checked against a baseline.
-42. As a pull request reviewer, I want frontend checks kept separate from the Docker build and deploy pipeline, so that a failing story test cannot block a backend deploy.
-43. As a pull request reviewer, I want each pull request to cover one slice of the work, so that I can review it properly and roll it back on its own.
+37. As the project maintainer, I want lint, build and story tests to run on every push that changes the frontend, so that a broken change on `main` is reported straight away.
+38. As the project maintainer, I want the visual differences a change introduces saved as images, so that I can review UI changes as images, not just code.
+39. As the project maintainer, I want changed screenshot baselines committed with the change that caused them, so that every visual change is deliberate and visible in the commit.
+40. As the project maintainer, I want the baselines on `main` to match what is live, so that each change is compared with the current UI.
+41. As the project maintainer, I want each component's current look captured before it is refactored, so that the refactor is checked against a baseline.
+42. As the project maintainer, I want frontend checks kept separate from the Docker build and deploy pipeline, so that a failing story test cannot block a backend deploy.
+43. As the project maintainer, I want each slice committed on its own, so that I can review it properly and revert it on its own.
 44. As the project maintainer, I want Storybook to run only in development and CI, so that the production bundle and Docker image behave as before.
-45. As the project maintainer, I want the Chromatic project kept private, so that the UI of a personal trading tool is not public.
+45. As the project maintainer, I want visual testing to run locally without an external service, so that the UI of a personal trading tool never leaves my machine.
 46. As the project maintainer, I want the frontend CLAUDE.md to describe Storybook's commands and story conventions, so that future agent sessions write stories the same way.
 47. As the project maintainer, I want the build to stop printing all environment variables to the browser console, so that configuration is not exposed in production.
 48. As an AI agent working on the frontend, I want the installed skills applied while refactoring components, so that the refactors follow agreed React, composition and interface guidelines.
@@ -88,7 +88,7 @@ The work ships as a series of small pull requests, each leaving the app and Stor
 
 **Storybook setup**
 - Storybook uses the React and Vite framework and reuses the app's Vite config, so bare imports from the source folder resolve the same way.
-- Add-ons: accessibility, Vitest (browser mode with Chromium), themes for MUI, and Chromatic. Stories are linted with the Storybook lint plugin.
+- Add-ons: accessibility, Vitest (browser mode with Chromium) and themes for MUI. Stories are linted with the Storybook lint plugin.
 - Global decorators provide the MUI theme and baseline styles, date picker localisation with dayjs, and an in-memory router. They do not provide the Redux store or React Query, because no story needs them.
 - The MUI theme moves out of the app root into its own module, shared by the app and Storybook.
 - The accessibility check is set to fail on violations for all stories. A story may opt out only with a comment giving the reason.
@@ -104,15 +104,17 @@ The work ships as a series of small pull requests, each leaving the app and Stor
 - Where a skill conflicts with the repo's own conventions (inline handlers rather than `useCallback`, `toSorted()`, consistent upper-case comparisons), the repo conventions win. Next.js, Server Components and React 19 guidance is ignored, because this is a Vite single-page app on React 18.
 
 **CI and visual testing**
-- A new frontend checks workflow runs on pull requests and on pushes to `main`, only when the frontend changes. In order, it runs lint, type-check and build, story tests in a Playwright container, then Chromatic.
+- A new frontend checks workflow runs on pushes to `main`, only when the frontend changes. It reports problems after a push rather than blocking them, because work is committed straight to `main`. In order, it runs lint, type-check and build, then the story tests (rendering, accessibility, interactions) in a Playwright container. It does not run visual tests.
 - The existing Docker build and deploy pipeline is unchanged.
-- Chromatic runs on frontend pull requests, visual changes need approval before merge, and `main` is the baseline. The Chromatic project is private.
-- The Chromatic account, the project token secret and any branch protection on `main` are set up by the maintainer.
+- Visual tests run locally only, with their own command. Each story is screenshotted in Chromium and compared with a baseline image committed next to the story. A difference beyond a small threshold fails the test and saves the expected, actual and diff images.
+- Baselines are created on the maintainer's Mac. They are local-only because font rendering differs between macOS and CI's Linux runners, so Mac baselines would always fail in CI.
+- An intended visual change is accepted by re-running the visual tests with the update option and committing the new baselines. The commit shows the image change for review. A Git pre-push hook runs the visual tests whenever the commits being pushed change the frontend, and cancels the push if they fail. The hook is committed in a `.githooks/` folder and enabled through Git's `core.hooksPath` setting, set by a `prepare` script in the root `package.json`, so no hook manager is needed. `git push --no-verify` skips it when that is deliberate.
+- No external visual testing service is used, so no account or token is needed.
 
 **Delivery**
-- The work ships as the vertical slices listed in "Vertical Slices" below, one pull request per slice, each leaving the app working.
-- Before a component is refactored, a story captures its current look in Chromatic. The refactor is then reviewed against that baseline, and the final stories target the new interface.
-- The agent implements each slice, verifies it and stages it. The maintainer commits and opens the pull request.
+- The work ships as the vertical slices listed in "Vertical Slices" below, each committed straight to `main` and each leaving the app working. There are no pull requests or feature branches.
+- Before a component is refactored, a story captures its current look as a committed baseline. The refactor is then reviewed against that baseline, and the final stories target the new interface.
+- The agent implements each slice, verifies it and stages it. The maintainer commits and pushes to `main`.
 
 ## Testing Decisions
 
@@ -125,12 +127,12 @@ The work ships as a series of small pull requests, each leaving the app and Stor
 - Each story checks three things:
   - **Rendering and accessibility:** it renders without errors and passes the axe check, which fails on violations.
   - **Behaviour:** interaction tests (play functions) cover the trade table's paging and sorting, the signal search bar, month calendar navigation, the signal chart dialog opening and closing, shared form fields, and each migrated form (invalid input shows its message, valid input submits the parsed values).
-  - **Appearance:** Chromatic snapshots every story.
+  - **Appearance:** a local visual test screenshots every story and compares it with its committed baseline.
 - Display-only components get rendering, accessibility and visual checks, without interaction tests.
 
 **Deliberately not separate seams**
 - Zod schemas are tested through the form stories' interaction tests, not with separate unit tests.
-- Thin containers, the candle data hook, Redux selectors and React Query hooks are plumbing at the edges of the app. They are checked by a manual test of each affected page per pull request, not by automated tests. Automating them would need a second seam with network and WebSocket mocks.
+- Thin containers, the candle data hook, Redux selectors and React Query hooks are plumbing at the edges of the app. They are checked by a manual test of each affected page per slice, not by automated tests. Automating them would need a second seam with network and WebSocket mocks.
 
 **Modules tested**
 - Shared components: trade table, backdrop loading, error page, snackbar display, candlestick chart, shared form fields.
@@ -141,26 +143,26 @@ The work ships as a series of small pull requests, each leaving the app and Stor
 - The frontend has no tests yet, so these are the first.
 - The closest example in the repo is the backend's xUnit suites, which test behaviour through command and query handlers rather than internals. The stories apply the same idea at the component level.
 
-**Per pull request verification**
+**Per slice verification**
 - Lint, build and story tests pass locally.
 - New stories render in Storybook without accessibility violations.
 - The app is run against the WebAPI and every page the slice touches is checked by hand.
-- From the CI slice on, the frontend checks workflow passes and the Chromatic differences are reviewed and approved.
+- From the CI slice on, the frontend checks workflow passes. The visual tests pass locally, and any updated baselines are committed and reviewed in the commit diff.
 - For dependency changes, the Docker image still builds.
 
 ## Vertical Slices
 
-Each slice is a thin path that cuts end to end: the component change, its stories, tests (rendering, accessibility, and interactions where relevant), lint and build, CI, and a Chromatic baseline. A finished slice can be demonstrated in Storybook, and the app pages it affects still work.
+Each slice is a thin path that cuts end to end: the component change, its stories, tests (rendering, accessibility, and interactions where relevant), lint and build, CI, and committed visual baselines. A finished slice can be demonstrated in Storybook, and the app pages it affects still work.
 
-- **HITL** slices need the maintainer, for an account, a secret or approving visual baselines.
+- **HITL** slices need the maintainer, for example to review new visual baselines.
 - **AFK** slices can be implemented and verified by the agent alone.
 
-The first Storybook slice (S2) is the tracer bullet. It takes a single component through every layer, including the pull request workflow and Chromatic, before more components are added. This differs from an earlier draft that added CI and Chromatic after setup. Merging them means the gates are proven on the first story, rather than bolted on later.
+The first Storybook slice (S2) is the tracer bullet. It takes a single component through every layer, including the CI workflow and local visual tests, before more components are added. This differs from an earlier draft that added CI and visual testing after setup. Merging them means the gates are proven on the first story, rather than bolted on later.
 
 | # | Title | Type | Blocked by | User stories |
 | --- | --- | --- | --- | --- |
 | S1 | Runtime upgrade: Node 24, TypeScript 5.9, lint plugins, stop logging env | AFK | None | 34, 35, 36, 47 |
-| S2 | Tracer bullet: Storybook, shared theme, decorators, accessibility, Vitest, lint plugin, pull request workflow and Chromatic, proven on the statistics card | HITL | S1 | 1, 5, 6, 7, 8, 9, 10, 23, 24, 30, 31, 32, 33, 37, 38, 39, 40, 42, 44, 45, 46, 49 |
+| S2 | Tracer bullet: Storybook, shared theme, decorators, accessibility, Vitest, lint plugin, CI workflow, pre-push hook and local visual tests, proven on the statistics card | AFK | S1 | 1, 5, 6, 7, 8, 9, 10, 23, 24, 30, 31, 32, 33, 37, 38, 39, 40, 42, 44, 45, 46, 49 |
 | S3 | Characterisation stories for components that already take props: trade table, backdrop loading, error page, signal statistics panel, signal search bar, month calendar, spot grid tabs | HITL (approve baselines) | S2 | 2, 3, 4, 41 |
 | S4 | Snackbar split into display and container, with stories | AFK | S2 | 11, 12 |
 | S5 | Current price and total profit split into display and container, with stories | AFK | S2 | 11, 13 |
@@ -179,20 +181,19 @@ The first Storybook slice (S2) is the tracer bullet. It takes a single component
 - **S2:**
   - The statistics card stories show in Storybook, and the story test command passes.
   - A deliberate accessibility violation fails the test.
-  - The pull request workflow runs lint, build, story tests and Chromatic, and the first baseline is accepted on `main`.
+  - The CI workflow runs lint, build and story tests on a push to `main`. The visual tests pass locally, and the first baselines are committed.
   - The frontend CLAUDE.md lists the Storybook commands and story conventions.
-  - The maintainer has created the Chromatic project and the project token secret, and optionally set up branch protection.
 - **S3:** a baseline exists for every listed component before S7 to S9 change it.
 - **S4 to S6:**
   - Callers keep using the container, and the app pages behave as before, including the live chart feed.
   - These components have no baseline from before the refactor, because they can't render without the store or the network. Checking the affected pages by hand is the guard instead.
-- **S7 to S9:** Chromatic differences show only intended changes. Accessibility checks pass, with no opt-outs unless a reason is given.
+- **S7 to S9:** visual test differences show only intended changes, and the updated baselines are committed. Accessibility checks pass, with no opt-outs unless a reason is given.
 - **S10 to S13:** each form shows its validation messages and submits parsed values in stories, and its create and update flows work against the WebAPI. After S13, nothing imports the old form builder.
 
 **Order and coverage**
 
 - After S2, slices S3, S4, S5, S6 and S10 do not depend on each other. The agreed way of working is still one slice at a time.
-- User story 43 (one slice per pull request) is met by the slicing itself. Every other user story maps to at least one slice.
+- User story 43 (one commit per slice) is met by the slicing itself. Every other user story maps to at least one slice.
 
 ## Out of Scope
 
@@ -203,12 +204,22 @@ The first Storybook slice (S2) is the tracer bullet. It takes a single component
 - Automated tests for containers, hooks, Redux slices or the generated API client.
 - Changes to the WebAPI, the trading API or the Docker build and deploy pipeline, apart from the Node version in the frontend Dockerfile.
 - Moving server data out of the remaining Redux slices into React Query.
+- Running visual tests in CI. A possible follow-up is to generate baselines inside a fixed Playwright Docker image, so macOS and CI render the same and CI can enforce them.
 
 ## Further Notes
 
 - Storybook's current requirements are Node 22.12 or later and TypeScript 5.9 or later. The project is on Node 20 and TypeScript 5.2 today, which is why the upgrades come first. Node 24 was chosen over 22 because 22 reaches end of life in April 2027.
 - The Storybook docs do not cover `vite-tsconfig-paths` directly. Setup must confirm that bare imports resolve, and add an alias in Storybook's Vite config if they do not.
 - The MUI recipe in the Storybook docs predates the current version. The theme decorator's setup must be checked against the current themes add-on.
-- The live Binance feed means a chart story must never mount the data hook. Only the presentational chart is storied, with fixed sample candles, so Chromatic snapshots stay stable.
-- Moving frontend work onto pull requests is a change of habit. The checks only block merges if branch protection on `main` requires them.
+- The live Binance feed means a chart story must never mount the data hook. Only the presentational chart is storied, with fixed sample candles, so visual baselines stay stable.
+- Work is committed straight to `main`, so the pre-push hook is the only check that runs before code reaches `main`. CI reports lint, build and story test failures after the push.
 - Each ticket has its own folder under `tickets/`, holding its `TICKET.md`, and its `TEST_PLAN.md` and `TEST_RESULTS.md` once it has been worked. Documents that cover the whole spec stay next to this file.
+
+## Change Log
+
+| Date | Change | Decided by | Reason |
+| --- | --- | --- | --- |
+| 1 January 2027 | Node 24 replaces Node 22 as the target runtime. | Maintainer | Node 22 reaches end of life in April 2027. Storybook needs 22.12 or later, which 24 meets. |
+| 1 January 2027 | Slices are committed straight to `main`, with no pull requests or feature branches. The frontend CI workflow runs on push to `main` only. | Maintainer | A single-maintainer project gains little from pull requests now that visual tests run locally through the pre-push hook. Trade-off accepted: CI reports after the push instead of gating a merge, and baseline image changes are reviewed in the commit diff. |
+| 1 January 2027 | A committed Git pre-push hook runs the visual tests when the frontend changes, using `core.hooksPath` rather than a hook manager. | Maintainer | CI cannot run visual tests, so the hook is what enforces them. Before push runs once per push, which is cheap enough to keep, where before commit would be skipped for being too slow and after commit cannot block anything. The hook runs only the visual tests: lint, build and story tests stay in CI, to keep pushes fast. |
+| 1 January 2027 | Local screenshot tests with committed baselines replace Chromatic. Visual tests run locally only for now. CI runs lint, build and story tests, with no visual tests. | Maintainer | Avoids an external service and its token, and keeps the UI on the maintainer's machine. Local only because macOS and Linux render fonts differently. Running visual tests in CI is a possible follow-up (see Out of Scope). |

@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** done, awaiting commit and merge
+**Status:** done (merged in pull request #5)
 
 **Test results:** `TEST_RESULTS.md` (13 of 13 rows pass)
 

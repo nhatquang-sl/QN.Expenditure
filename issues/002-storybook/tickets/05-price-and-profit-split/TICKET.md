@@ -12,4 +12,4 @@
 - [ ] Stories cover positive, negative, zero and missing values, and very large or very small prices
 - [ ] Existing callers use the containers unchanged
 - [ ] On the spot grid list and detail pages, current price and total profit still update live
-- [ ] Lint, build and story tests pass. Chromatic baselines are accepted for the new stories
+- [ ] Lint, build and story tests pass. Visual tests pass locally, and baselines for the new stories are committed

@@ -12,4 +12,4 @@
 - [ ] Interaction tests: in a small story form with a Zod schema, invalid input shows the field's message and valid input submits the parsed value (numbers as numbers, dates as dates)
 - [ ] Each field has an accessible label, and errors are announced to assistive technology
 - [ ] The form builder and the screens that use it are unchanged
-- [ ] Lint, build and story tests pass. Chromatic baselines are accepted
+- [ ] Lint, build and story tests pass. Visual tests pass locally, and the new baselines are committed

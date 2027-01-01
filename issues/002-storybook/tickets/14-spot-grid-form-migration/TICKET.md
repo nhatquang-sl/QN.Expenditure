@@ -13,4 +13,4 @@
 - [ ] Values that were computed from other inputs still update as the user types
 - [ ] Stories cover create, update, validation errors (including errors that involve more than one field) and submit with parsed values
 - [ ] Creating and updating a spot grid work against the WebAPI, and the grid detail page shows the saved values
-- [ ] Lint, build and story tests pass. Chromatic baselines are accepted
+- [ ] Lint, build and story tests pass. Visual tests pass locally, and the new baselines are committed

@@ -12,4 +12,4 @@
 - [ ] Validation rules live in a Zod schema in the feature's types, and form types are derived from it
 - [ ] Stories cover the empty create form, the pre-filled update form, validation errors and submit. Submit records the parsed values, including dates
 - [ ] Creating, updating, deleting and syncing trade history for a symbol work against the WebAPI
-- [ ] Lint, build and story tests pass. Chromatic baselines are accepted
+- [ ] Lint, build and story tests pass. Visual tests pass locally, and the new baselines are committed
