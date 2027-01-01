@@ -250,6 +250,15 @@ issues/
 - Documents that cover the whole spec, such as an end-to-end regression plan, stay next to `SPEC.md`.
 - Tickets link to their spec as `../../SPEC.md`.
 
+## Local Test Environment
+
+For any frontend test that needs the WebAPI (test plans, manual checks, reproducing a bug), use the local stack described in [scripts/test-env/README.md](scripts/test-env/README.md). The maintainer and agents use the same compose files.
+
+- `credentials/qex/docker-compose.local.yml` runs the WebAPI and UI from this checkout against a throwaway SQL Server (`qex-test-mssql`), never the real database.
+- `scripts/test-env/up.zsh` starts the stack if needed, migrates the test databases, verifies the WebAPI is using them, and adds the test user and sample data. `down.zsh --purge` resets everything.
+- Inside this environment, agents may create, change and delete any data. Never test against the real database or with the maintainer's real login.
+- Browser testing uses the frontend dev server on port 5174 against `http://localhost:54321`, because Chrome does not trust the stack's self-signed certificates.
+
 ## Code Review Checklist
 
 When reviewing or writing code, check:
