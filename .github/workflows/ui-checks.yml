@@ -1,0 +1,51 @@
+name: UI checks
+
+# Frontend checks on every push to main that changes the frontend. Separate from pipeline.yml, so a failing
+# story test never blocks a backend deploy. Visual tests are not run here: their baselines are made on macOS
+# and are enforced by the pre-push hook instead (.githooks/pre-push).
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/WebUI.React/**'
+      - '.github/workflows/ui-checks.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/WebUI.React
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: src/WebUI.React/.nvmrc
+          cache: npm
+          cache-dependency-path: src/WebUI.React/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check and build
+        run: npm run build
+
+      - name: Install Chromium for story tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Story tests (rendering, accessibility, interactions)
+        run: npm run test-storybook

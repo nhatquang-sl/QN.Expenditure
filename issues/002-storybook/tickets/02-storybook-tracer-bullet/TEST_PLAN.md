@@ -97,7 +97,7 @@ These give later checks something to compare against.
 
 | ID | Type | Steps | Expected |
 | --- | --- | --- | --- |
-| TC-04-01 | Auto | Search the source for `createTheme(` | It appears only in the shared theme module. The app root and Storybook preview both import that module |
+| TC-04-01 | Auto | Search the source for `createTheme(` | The app-wide theme is created only in the shared theme module, and the app root and Storybook preview both import it. (The login page has its own light and dark themes, which are separate and unchanged) |
 | TC-04-02 | Manual | With the test stack running, open the trade history page (BTC-USDT) and screenshot it. Compare with PRE-01 | No visible difference in the statistics cards, the table or the layout |
 | TC-04-03 | Manual | Click through login, signals, spot grids and settings | Pages look and behave as before. No new console errors |
 
@@ -105,7 +105,7 @@ These give later checks something to compare against.
 
 | ID | Type | Steps | Expected |
 | --- | --- | --- | --- |
-| TC-05-01 | Auto | With no baselines present, run the visual test command | A baseline image is created for each statistics card story, in the documented location next to the story. The run passes |
+| TC-05-01 | Auto | With no baselines present, run the visual test command, then run it with the update option | The first run writes a baseline for each statistics card story in `visual-tests/__screenshots__/` and fails, because a missing baseline is never accepted silently. The update run passes |
 | TC-05-02 | Auto | Run the visual test command again with no changes | Passes. No baseline changes (`git status` shows nothing new under the baseline folder) |
 | TC-05-03 | Auto, Negative | Temporarily change the card's appearance, for example the chip colour or label text. Run the visual tests | The affected stories fail. Expected, actual and diff images are saved where the docs say, and the terminal names the failing stories |
 | TC-05-04 | Manual | Open the diff image from TC-05-03 | The diff highlights the changed area. It does not show noise everywhere |

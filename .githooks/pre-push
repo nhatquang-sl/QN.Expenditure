@@ -1,0 +1,59 @@
+#!/bin/zsh
+# Runs the frontend visual tests before a push, but only when the pushed commits change the frontend.
+# Visual baselines are made on macOS, so CI cannot run them: this hook is what enforces them.
+# Skip deliberately with: git push --no-verify
+# Git passes: $1 remote name, $2 remote url; stdin lines "<local ref> <local sha> <remote ref> <remote sha>".
+set -uo pipefail
+
+ZERO=0000000000000000000000000000000000000000
+FRONTEND=src/WebUI.React/
+ROOT=$(git rev-parse --show-toplevel)
+remote="${1:-origin}"
+
+frontend_changed=false
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [[ -z "${local_sha:-}" || "$local_sha" == "$ZERO" ]] && continue  # nothing pushed, or a branch deletion
+
+  if [[ "$remote_sha" != "$ZERO" ]] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+    files=$(git diff --name-only "$remote_sha" "$local_sha")
+  else
+    # New branch, or the remote tip is unknown locally: check every commit the remote does not have yet.
+    files=$(git rev-list "$local_sha" --not --remotes="$remote" | git diff-tree --stdin --no-commit-id --name-only -r)
+  fi
+
+  if print -r -- "$files" | grep -q "^$FRONTEND"; then
+    frontend_changed=true
+    break
+  fi
+done
+
+if [[ "$frontend_changed" != true ]]; then
+  print "pre-push: no frontend changes, skipping visual tests."
+  exit 0
+fi
+
+print "pre-push: frontend changed, running visual tests..."
+cd "$ROOT/$FRONTEND" || exit 1
+
+if [[ -n "${PRE_PUSH_VISUAL_CMD:-}" ]]; then
+  zsh -c "$PRE_PUSH_VISUAL_CMD"
+else
+  # Git clients may not load the shell profile, so pick up the Node version from .nvmrc when nvm is available.
+  [[ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]] && source "${NVM_DIR:-$HOME/.nvm}/nvm.sh" && nvm use >/dev/null 2>&1
+  npm run test-visual --silent
+fi
+rc=$?
+
+if (( rc != 0 )); then
+  cat >&2 <<EOF
+
+pre-push: visual tests failed, so the push was cancelled.
+  - The failing stories are listed above.
+  - Expected, actual and diff images: $FRONTEND.vitest/attachments/visual-tests/
+  - If the change is intended, accept it and commit the new baselines:
+      cd $FRONTEND && npm run test-visual -- --update
+  - To push without running the hook (deliberately only): git push --no-verify
+EOF
+  exit 1
+fi
+print "pre-push: visual tests passed."

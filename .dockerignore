@@ -19,6 +19,8 @@
 **/docker-compose*
 **/Dockerfile*
 **/node_modules
+**/storybook-static
+**/.vitest
 **/npm-debug.log
 **/obj
 **/secrets.dev.yaml

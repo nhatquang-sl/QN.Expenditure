@@ -5,8 +5,10 @@ module.exports = {
     'eslint:recommended',
     'plugin:@typescript-eslint/recommended',
     'plugin:react-hooks/recommended',
+    'plugin:storybook/recommended',
   ],
-  ignorePatterns: ['dist', '.eslintrc.cjs'],
+  // ESLint skips dot-folders by default; .storybook holds config that should be linted.
+  ignorePatterns: ['dist', 'storybook-static', '.vitest', '.eslintrc.cjs', '!.storybook'],
   parser: '@typescript-eslint/parser',
   plugins: ['react-refresh'],
   rules: {

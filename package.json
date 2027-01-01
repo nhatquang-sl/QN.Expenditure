@@ -1,4 +1,7 @@
 {
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks"
+  },
   "devDependencies": {
     "cz-conventional-changelog": "^3.3.0"
   },

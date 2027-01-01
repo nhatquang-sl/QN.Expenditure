@@ -1,7 +1,7 @@
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 
 import { Box, CircularProgress, CssBaseline } from '@mui/material';
-import { createTheme, ThemeProvider } from '@mui/material/styles';
+import { ThemeProvider } from '@mui/material/styles';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LocalizationProvider } from '@mui/x-date-pickers';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
@@ -13,6 +13,7 @@ import Header from 'features/layout/header';
 import Main from 'features/layout/main';
 import Sidebar from 'features/layout/sidebar';
 import { setSessionExpiredHandler } from 'store';
+import { theme } from 'theme';
 import './App.css';
 
 // Route-level code splitting: each screen's chunk (and heavy deps such as charts and
@@ -21,7 +22,6 @@ const lazyPage =
   (load: () => Promise<{ default: React.ComponentType }>) =>
   async () => ({ Component: (await load()).default });
 
-const defaultTheme = createTheme();
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -47,7 +47,7 @@ const router = createBrowserRouter([
   {
     path: '/',
     element: (
-      <ThemeProvider theme={defaultTheme}>
+      <ThemeProvider theme={theme}>
         <Box sx={{ display: 'flex' }}>
           <CssBaseline />
           <Header />

@@ -12,7 +12,11 @@
     "build-dev": "NODE_ENV=development vite build --mode development",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview",
-    "gen-api-client": "nswag run nswag.nswag"
+    "gen-api-client": "nswag run nswag.nswag",
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build",
+    "test-storybook": "vitest run --project=storybook",
+    "test-visual": "vitest run --project=visual"
   },
   "dependencies": {
     "@emotion/react": "^11.11.1",
@@ -48,13 +52,24 @@
     "zod": "^3.22.4"
   },
   "devDependencies": {
+    "@storybook/addon-a11y": "^11.1.2",
+    "@storybook/addon-docs": "^11.1.2",
+    "@storybook/addon-themes": "^11.1.2",
+    "@storybook/addon-vitest": "^11.1.2",
+    "@storybook/react-vite": "^11.1.2",
+    "@types/node": "^24.19.5",
     "@types/react": "^18.2.15",
     "@types/react-dom": "^18.2.7",
     "@typescript-eslint/eslint-plugin": "^8.79.0",
     "@typescript-eslint/parser": "^8.79.0",
+    "@vitest/browser-playwright": "^5.1.2",
     "eslint": "^8.57.1",
     "eslint-plugin-react-hooks": "^4.6.0",
     "eslint-plugin-react-refresh": "^0.4.3",
-    "nswag": "^14.6.3"
+    "eslint-plugin-storybook": "^11.1.2",
+    "nswag": "^14.6.3",
+    "playwright": "^1.66.1",
+    "storybook": "^11.1.2",
+    "vitest": "^5.1.2"
   }
 }

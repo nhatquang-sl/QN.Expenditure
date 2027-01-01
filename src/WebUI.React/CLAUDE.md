@@ -13,9 +13,14 @@ npm run dev             # Vite dev server on http://localhost:5174
 npm run build           # tsc type-check, then vite build (this is the type-check gate)
 npm run lint            # eslint, --max-warnings 0, so any warning fails
 npm run gen-api-client  # regenerate src/store/api-client.ts from the running WebAPI
+npm run storybook       # Storybook on http://localhost:6006
+npm run build-storybook # static Storybook build in storybook-static/ (git-ignored)
+npm run test-storybook  # every story as a test in Chromium: render, play functions, accessibility (CI runs this)
+npm run test-visual     # screenshot every story and compare with its committed baseline (local only)
+npm run test-visual -- --update   # accept intended visual changes by rewriting the baselines
 ```
 
-- No frontend test runner is configured. Check your work with `npm run build` and `npm run lint`.
+- Check your work with `npm run lint`, `npm run build` and `npm run test-storybook`, plus `npm run test-visual` for UI changes.
 - The script is `gen-api-client`, not `generate-api-client` as the root docs say. It runs NSwag against `http://localhost:54321/swagger/v1/swagger.json`, so the WebAPI must be running first.
 
 ## Skills for frontend work
@@ -68,3 +73,27 @@ How the skills fit with this repo:
 
 ### Styling
 Material UI v5 (`sx` props, default theme) is the primary system. Tailwind is configured too but used sparingly. Dates use `dayjs`, with MUI date pickers through `AdapterDayjs`.
+
+## Storybook and tests
+
+Storybook (React + Vite) is the component workbench, and stories double as the frontend's tests. Config is in `.storybook/`, Vitest config in `vitest.config.ts`.
+
+**Writing stories**
+- Put `Foo.stories.tsx` next to `Foo.tsx`. Use CSF with `satisfies Meta<typeof Foo>` and `tags: ['autodocs']`. The title comes from the folder.
+- Cover the states that matter: default, loading, empty, error, and edge values (long symbols, large or negative numbers).
+- Stories render components that only take props. Never import the app store (`store`, which creates the API clients and interceptors on import) or call the network from a story. Types from `store/api-client` are fine.
+- Record callbacks with `fn()` from `storybook/test`. Put interaction tests in `play` functions only for interactive components.
+- The global decorators in `.storybook/preview.tsx` provide the shared MUI theme (`src/theme.ts`) with `CssBaseline`, date pickers with dayjs, and a `MemoryRouter`. They do not provide Redux or React Query.
+
+**Accessibility:** `parameters.a11y.test` is `'error'`, so any axe violation fails `test-storybook`. A story may set `a11y: { test: 'off' }` only with a comment giving the reason.
+
+**Visual tests** (`visual-tests/`)
+- `stories.visual.test.tsx` renders every story and compares a screenshot with its baseline in `visual-tests/__screenshots__/`. New stories are picked up automatically.
+- Baselines are made on macOS, so visual tests run locally only. CI does not run them.
+- A missing baseline fails the run. Create or accept baselines deliberately with `npm run test-visual -- --update`, look at the images, and commit them with the change that caused them.
+- On failure, the expected, actual and diff images are in `.vitest/attachments/visual-tests/` (git-ignored).
+- Dependencies the stories need are pre-declared in `optimizeDeps.include` in `vitest.config.ts`. If a run logs "new dependencies optimized" and finds no tests, add that dependency there.
+
+**Pre-push hook:** `.githooks/pre-push` (enabled by `npm install` at the repo root, which sets `core.hooksPath`) runs `test-visual` whenever the pushed commits change `src/WebUI.React/`, and cancels the push if it fails. `git push --no-verify` skips it, for deliberate use only. The hook's own tests are in `.githooks/pre-push.test.zsh`.
+
+**CI:** `.github/workflows/ui-checks.yml` runs lint, build and `test-storybook` on pushes to `main` that change the frontend.

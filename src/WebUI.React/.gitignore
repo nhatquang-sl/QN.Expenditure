@@ -25,3 +25,9 @@ dist-ssr
 
 # Agent skills installed by `npx skills add` (restore from skills-lock.json)
 .agents/
+
+# Storybook and Vitest output
+storybook-static
+.vitest
+*storybook.log
+*.tsbuildinfo
